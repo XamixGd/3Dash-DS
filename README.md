@@ -19,3 +19,5 @@ This Game Was Made With No Profit In mind!
 If you paid to get this you got scammed!
 
 Thank You For Playing !
+
+Here is a Link to the [latest Version](https://github.com/XamixGd/3Dash-DS/releases/latest/download/3Dash.nds)
