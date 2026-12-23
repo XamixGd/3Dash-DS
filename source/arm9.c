@@ -234,10 +234,11 @@ static void draw_cube(int cxp, int cyp, int rot, int sc) {          // face text
 // ---- ground: horizontal Ground.ntft planes, 8 blocks wide x 6 deep per tile (the 256x192 picture), seamless from the camera to the horizon.
 // All vertex coordinates stay within the DS +-8 unit range: the origin moves with the matrix.
 #define GROUND_STRIPS 11                                   // z from +17 (behind the camera) to -49 (the sky wall)
-static void ground_slab(int xc, int yc, u32 col) {
+static void ground_slab(int xc, int yc, u32 col) {          // xc = centre of a 32-unit wide group (4 tiles side by side, S repeats)
     for (int k = 0; k < GROUND_STRIPS; k++) {
         MTX_PUSH = 0; trans(xc, yc, F12(14) - k * 6 * 4096);
-        quad(col, 4096, 3072, -16384,0,12288, 16384,0,12288, 16384,0,-12288, -16384,0,-12288);
+        MTX_SCALE = 16384; MTX_SCALE = 4096; MTX_SCALE = 4096;          // x4 wider: 1 quad instead of 4
+        quad(col, 4 * 4096, 3072, -16384,0,12288, 16384,0,12288, 16384,0,-12288, -16384,0,-12288);
         MTX_POP = 1;
     }
 }
@@ -258,8 +259,8 @@ static void draw_floor(void) {
     GFX_POLY_FORMAT = POLY_SOLID;
     draw_sky3d();
     settex(TEX_GROUND + cur_ground);                      // tintable ground (vertex colour = level ground colour)
-    for (int i = 0; i < 8; i++) {
-        int xc = (x0 + i * 8 + 4) * 4096;
+    for (int i = 0; i < 2; i++) {
+        int xc = (x0 + i * 32 + 16) * 4096;
         ground_slab(xc, 0, shade(gnd_r, gnd_g, gnd_b, 290));
     }
 }

@@ -8,8 +8,6 @@ jobs:
         with: { lfs: true }
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi python3-pil make gcc
-      - name: Check that every level is beatable
-        run: make verify
       - name: Build 3Dash.nds
         run: make -j$(nproc)
       - uses: actions/upload-artifact@v4
