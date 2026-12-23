@@ -181,11 +181,9 @@ static void draw_spike(int x, int y, int rotc) {
 static void draw_pad(int x, int y, int rotc, u32 col) {
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + (rotc == 2 ? F12(0.88) : F12(0.12)), 0);
     notex();
+    GFX_POLY_FORMAT = POLY_SOLID;
     quad(col, 512, 512, -1700,-500,1400, 1700,-500,1400, 1700,500,1400, -1700,500,1400);
     quad(shade(31,31,31,256), 512, 512, -1700,500,1400, 1700,500,1400, 1700,500,-1400, -1700,500,-1400);
-    GFX_POLY_FORMAT = POLY_WIRE; GFX_COLOR = 0x7FFF; GFX_BEGIN = 1;
-    vtx(-1700,-500,1420); vtx(1700,-500,1420); vtx(1700,500,1420); vtx(-1700,500,1420);
-    GFX_POLY_FORMAT = POLY_SOLID;
     MTX_POP = 1;
 }
 // portals are rings (an annulus seen at an angle); gravity rings use the portal textures, mode portals are plain colour
@@ -207,9 +205,6 @@ static void draw_endline(int endx) {
     MTX_PUSH = 0; trans(endx * 4096 + H, F12(6.5), 0);
     notex();
     quad(shade(4, 31, 12, 256), 512, 512, 0,-26624,F12(1.3), 0,-26624,F12(-1.3), 0,26624,F12(-1.3), 0,26624,F12(1.3));
-    GFX_POLY_FORMAT = POLY_WIRE; GFX_COLOR = 0x7FFF; GFX_BEGIN = 1;
-    vtx(0,-26624,F12(1.3)); vtx(0,-26624,F12(-1.3)); vtx(0,26624,F12(-1.3)); vtx(0,26624,F12(1.3));
-    GFX_POLY_FORMAT = POLY_SOLID;
     MTX_POP = 1;
 }
 static void draw_billboard(int tid, int cxp, int cyp, int hs, u32 col) {
