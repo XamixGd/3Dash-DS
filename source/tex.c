@@ -93,7 +93,7 @@ void tex_init(void) {
     if (load_ntf("Graphics/Menu/Arrow", TF_A5I3, 16, 16, 0, &s, &pb)) to_icon(ICON_ARROW, &s);
     if (load_ntf("Graphics/Shared/Slider", TF_A5I3, 16, 16, 0, &s, &pb)) to_icon(ICON_SLIDER, &s);
     if (load_ntf("Graphics/Shared/SoundIcon", TF_COMP, 16, 16, 0, &s, &pb)) to_icon(ICON_SOUND, &s);
-    if (load_ntf("Graphics/Shared/PauseScreen", TF_COMP, 256, 192, 0, &s, &pb)) tex_decode(&s, img_pause);
+    if (load_ntf("Graphics/Shared/PauseScreen", TF_4COL, 256, 192, 0, &s, &pb)) tex_decode(&s, img_pause);
     if (load_ntf("Graphics/Menu/MenuBotton/MenuButton1", TF_A5I3, 8, 8, 0, &s, &pb)) for (int i = 0; i < 64; i++) btn_corner[i] = f_dat[i] >> 3;   // alpha 0..31 of the rounded corner
     if (load_ntf("Graphics/Menu/MenuBotton/MenuButton2", TF_A5I3, 8, 8, 0, &s, &pb)) btn_fill_a = f_dat[0] >> 3;
     for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { icon_px[ICON_EGG][j * 8 + i] = egg_px[j * 8 + i]; }

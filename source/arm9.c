@@ -253,7 +253,7 @@ static void draw_sky3d(void) {                                   // back wall of
     tc(u0 + 4096, 0); vtx(32767, 24576, 0); tc(u0, 0); vtx(-32767, 24576, 0);
     MTX_POP = 1;
 }
-static void draw_floor_and_ceiling(void) {
+static void draw_floor(void) {
     int x0 = ((cam_x >> 12) & ~7) - 32;                  // tiles are aligned to multiples of 8 blocks, so the texture never slides
     GFX_POLY_FORMAT = POLY_SOLID;
     draw_sky3d();
@@ -261,7 +261,6 @@ static void draw_floor_and_ceiling(void) {
     for (int i = 0; i < 8; i++) {
         int xc = (x0 + i * 8 + 4) * 4096;
         ground_slab(xc, 0, shade(gnd_r, gnd_g, gnd_b, 290));
-        ground_slab(xc, F12(13), shade(gnd_r, gnd_g, gnd_b, 230));
     }
 }
 
@@ -609,7 +608,7 @@ static void render_play(void) {
     cam_x = tx; cam_y += (ty - cam_y) >> 3;
     cam_apply();
     begin_3d_frame();
-    draw_floor_and_ceiling();
+    draw_floor();
     render_level();
     GFX_POLY_FORMAT = POLY_SOLID; cur_tex = -1;
     if (death_t == 0) { if (P.ship) draw_ship(P.x >> 2, P.y >> 2, rot, P.flip); else draw_cube(P.x >> 2, P.y >> 2, rot, 4096); }
@@ -620,7 +619,7 @@ static void render_title3d(int spin) {                          // menu backgrou
     (void)spin;
     cam_x += 200; cam_y = F12(5); pitch = 7; cam_apply();
     begin_3d_frame(); set_theme_menu();
-    draw_floor_and_ceiling();
+    draw_floor();
 }
 
 // ---------------------------------------------------------------- main

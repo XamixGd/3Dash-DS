@@ -7,13 +7,13 @@
 #define BLK      16384
 #define HB       (BLK/2)
 #define LVL_H    13
-#define SPEED    2844      // ~10.39 blocks per second at 59.83 Hz
-#define JUMP_V   6106
-#define GRAV     523
+#define SPEED    2662      // 5.2 px/frame of the editor (1 block = 32 px) -> 9.7 blocks per second
+#define JUMP_V   5325      // editor: 10.4 px/frame -> jump height ~2.7 blocks
+#define GRAV     317       // editor: 0.62 px/frame^2
 #define VMAX     9830
-#define PINK_V   4300
-#define PAD_Y_V  7300      // yellow / blue / green pad (1.2 x a normal jump)
-#define PAD_P_V  5000      // pink pad
+#define PINK_V   4350
+#define PAD_Y_V  6400      // yellow / blue / green pad (editor: 12.5 px/frame)
+#define PAD_P_V  4350      // pink pad (editor: 8.5 px/frame)
 #define SHIP_LIFT 266      // ship mode (added for the editor's ship portals)
 #define SHIP_FALL 220
 #define SHIP_MAX  3686

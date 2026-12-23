@@ -19,9 +19,9 @@ static const LevelObject Secret_objects[] = {
     { 16 /* END_LINE */, 74, 4, 90 },
 };
 
-const LevelData SecretEgg = {
-    .name = "Secret Egg",
-    .audioId = AUDIO_DELIGHTFUL_DANCE,
+const LevelData SusConfusion = {
+    .name = "Sus Confusion",
+    .audioId = AUDIO_SUS_CONFUSION,
     .bgColor16 = 0x6BE2,
     .groundColor16 = 0x4EC1,
     .endLineX = 74,
