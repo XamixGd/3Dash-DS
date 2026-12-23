@@ -83,6 +83,6 @@ typedef unsigned long long u64;
 #define KEY_Y 2048
 // ARM9 <-> ARM7 mailbox (main RAM, no caches on either CPU)
 #define MBOX ((volatile u32*)0x023FF800)
-enum { MB_SEQ=0, MB_CMD=1, MB_ADDR=2, MB_BYTES=3, MB_RATE=4, MB_VOL=5, MB_XY=8, MB_ALIVE=9, MB_TOUCH=10 };   // MB_TOUCH: bit31 = pen down, x<<8, y (screen pixels)
+enum { MB_SEQ=0, MB_CMD=1, MB_ADDR=2, MB_BYTES=3, MB_RATE=4, MB_VOL=5, MB_XY=8, MB_ALIVE=9, MB_TOUCH=10, MB_PLAYED=11, MB_ACK=12 };   // MB_PLAYED: samples the ARM7 really played since the stream started; MB_ACK: counts CMD_STREAMs handled   // MB_TOUCH: bit31 = pen down, x<<8, y (screen pixels)
 enum { CMD_NONE=0, CMD_STREAM=1, CMD_STOP=2, CMD_SFX=3, CMD_VOL=4 };
 #endif

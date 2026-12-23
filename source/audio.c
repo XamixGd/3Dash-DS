@@ -130,7 +130,8 @@ static struct {
     Wav w; int active, loop, id, paused;
     u32 pos;                             // byte position inside the data chunk
     u32 written;                         // samples produced
-    u64 played_q16, spf_q16;             // estimated samples consumed (16.16)
+    u64 played_q16, spf_q16;             // (unused: the ARM7 now reports the real playback position)
+    u32 stream_no;                       // number of CMD_STREAMs sent (compared with MBOX[MB_ACK])
     u32 restart_sample;                  // where a pause/resume continues
     u32 timer;
 } ms;
@@ -162,6 +163,10 @@ static void produce(int n) {
 static int g_vol = 100;                                       // master volume 0..100 (percent)
 void audio_set_volume(int pct) { if (pct < 0) pct = 0; if (pct > 100) pct = 100; g_vol = pct; send(CMD_VOL, 100 * pct / 100, 0, 0, 0, 0); }
 int audio_get_volume(void) { return g_vol; }
+static u32 real_played(void) {                                    // samples the ARM7 has really played (0 until it acknowledges the stream)
+    if (MBOX[MB_ACK] != ms.stream_no) return 0;
+    return MBOX[MB_PLAYED];
+}
 static void stream_start_at(u32 sample) {
     send(CMD_STOP, 0, 0, 0, 0, 0);
     int bpf = ms.w.ch * (ms.w.bits / 8);
@@ -173,6 +178,7 @@ static void stream_start_at(u32 sample) {
     for (int i = 0; i < 4; i++) produce(2048);                  // pre-fill ~8192 samples
     u32 div = 16756991 / (u32)ms.w.rate; ms.timer = 0x10000 - div;
     ms.spf_q16 = ((u64)16756991 * 65536 * 10000) / ((u64)div * 598261);
+    ms.stream_no++;
     send(CMD_STREAM, (u32)ringL, (u32)ringR, RING / 2, ms.timer, 100 * g_vol / 100);
     ms.active = 1; ms.paused = 0;
 }
@@ -185,14 +191,13 @@ void music_play(int audioId, int loop) {
 void music_stop(void) { send(CMD_STOP, 0, 0, 0, 0, 0); ms.active = 0; ms.paused = 0; }
 void music_pause(void) {
     if (!ms.active || ms.paused) return;
-    ms.restart_sample += (u32)(ms.played_q16 >> 16); ms.paused = 1; send(CMD_STOP, 0, 0, 0, 0, 0);
+    ms.restart_sample += real_played(); ms.paused = 1; send(CMD_STOP, 0, 0, 0, 0, 0);
 }
 void music_resume(void) { if (ms.active && ms.paused) stream_start_at(ms.restart_sample); }
 void music_update(void) {
     if (!ms.active || ms.paused) return;
-    ms.played_q16 += ms.spf_q16;
-    u32 played = (u32)(ms.played_q16 >> 16);
-    int guard = 6;
+    u32 played = real_played();                                    // the ring is refilled from the true position, whatever the frame rate
+    int guard = 24;
     while (guard-- && ms.written < played + 8192 + 4096 && ms.written - played < RING - 4096) produce(512);
 }
 

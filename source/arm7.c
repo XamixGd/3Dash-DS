@@ -12,6 +12,23 @@
 #define CH_PNT(c)  R16(0x0400040A + (c)*16)
 #define CH_LEN(c)  R32(0x0400040C + (c)*16)
 
+// Real playback position: timer 2 ticks once per sample (same rate as the sound channels), timer 3 counts its overflows.
+#define TM2_L R16(0x04000108)
+#define TM2_H R16(0x0400010A)
+#define TM3_L R16(0x0400010C)
+#define TM3_H R16(0x0400010E)
+static u32 played_total, played_last; static int clock_on;
+static void clock_start(u32 timer) {                    // timer = the sound channel reload value (0x10000 - div); ARM7 timers run at twice the sound clock
+    TM2_H = 0; TM3_H = 0; played_total = 0; played_last = 0;
+    u32 div = 0x10000 - (timer & 0xFFFF);
+    TM2_L = (u16)(0x10000 - 2 * div); TM3_L = 0;
+    TM3_H = 0x84; TM2_H = 0x80; clock_on = 1;           // TM3: enable + count-up (cascade); TM2: enable, F/1
+}
+static void clock_update(void) {
+    if (!clock_on) return;
+    u32 c = TM3_L; played_total += (c - played_last) & 0xFFFF; played_last = c;
+    MBOX[MB_PLAYED] = played_total;
+}
 static void spi_wait(void) { while (REG_SPICNT & 0x80) ; }
 static void pm_write(u8 reg, u8 val) {
     spi_wait(); REG_SPICNT = 0x8000 | 0x0800 | 0x0002; REG_SPIDATA = reg;
@@ -62,8 +79,9 @@ static void handle(u32 cmd, u32 a, u32 b, u32 c, u32 d, u32 e) {
         CH_SAD(1) = b; CH_TMR(1) = (u16)d; CH_PNT(1) = 0; CH_LEN(1) = c;
         CH_CNT(0) = 0x80000000u | (1u << 29) | (1u << 27) | (0u << 16)   | (e & 0x7F);
         CH_CNT(1) = 0x80000000u | (1u << 29) | (1u << 27) | (127u << 16) | (e & 0x7F);
+        clock_start(d); MBOX[MB_PLAYED] = 0; MBOX[MB_ACK] = MBOX[MB_ACK] + 1;
         break;
-    case CMD_STOP: CH_CNT(0) = 0; CH_CNT(1) = 0; break;
+    case CMD_STOP: CH_CNT(0) = 0; CH_CNT(1) = 0; clock_update(); TM2_H = 0; TM3_H = 0; clock_on = 0; break;
     case CMD_VOL:             // a = music volume 0..127 (running stream)
         if (CH_CNT(0) & 0x80000000u) CH_CNT(0) = (CH_CNT(0) & ~0x7Fu) | (a & 0x7F);
         if (CH_CNT(1) & 0x80000000u) CH_CNT(1) = (CH_CNT(1) & ~0x7Fu) | (a & 0x7F);
@@ -96,6 +114,7 @@ int main(void) {
             handle(e[0], e[1], e[2], e[3], e[4], e[5]);
             tail++;
         }
+        clock_update();
         while (REG_VCOUNT == 192) ;
     }
 }
