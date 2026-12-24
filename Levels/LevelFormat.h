@@ -27,6 +27,11 @@ typedef struct {
 enum {
     OBJ_BLOCK = 1, OBJ_BLOCKFILL, OBJ_SPIKE, OBJ_GRAV_BLUE, OBJ_GRAV_YELLOW, OBJ_PORTAL_CUBE, OBJ_PORTAL_SHIP,
     OBJ_ORB_YELLOW, OBJ_ORB_BLUE, OBJ_ORB_GREEN, OBJ_ORB_PINK,
-    OBJ_PAD_YELLOW, OBJ_PAD_BLUE, OBJ_PAD_GREEN, OBJ_PAD_PINK, OBJ_END_LINE
+    OBJ_PAD_YELLOW, OBJ_PAD_BLUE, OBJ_PAD_RED, OBJ_PAD_PINK, OBJ_END_LINE,
+    OBJ_SAW = 17, OBJ_FARAFLUID_SAW, OBJ_CHAIN, OBJ_GROUND_SPIKE,
+    OBJ_BG_CHANGER = 21,       // trigger: when the cube passes it the sky tint fades to the colour stored in 'rotation' (RGB555)
+    OBJ_GROUND_CHANGER = 22,   // same for the ground tint
+    OBJ_PORTAL_WAVE = 23, OBJ_PORTAL_MINI, OBJ_PORTAL_NORMAL,    // wave mode / mini size / back to normal size
+    OBJ_SPEED_1X = 26, OBJ_SPEED_2X, OBJ_SPEED_3X                // speed portals
 };
 #endif

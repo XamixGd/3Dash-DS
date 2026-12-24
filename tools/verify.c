@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "levelconv.h"
-typedef struct { int y, vy, flip, ship, ground, held, lastOrb, lastPad; } S;
+typedef struct { int x, y, vy, flip, ship, ground, held, lastOrb, lastPad, wave, mini, spd; } S;
+#define MK(p) (S){ (p).x, (p).y, (p).vy, (p).flip, (p).ship, (p).ground, (p).held, (p).lastOrb, (p).lastPad, (p).wave, (p).mini, (p).spd }
 static int cmp(const void *a, const void *b) { return memcmp(a, b, sizeof(S)); }
 static int check(const Level *L, int *failx) {
     Player p0; phys_init(&p0);
@@ -14,23 +15,22 @@ static int check(const Level *L, int *failx) {
     S *cur = malloc(sizeof(S) * cap), *nxt = malloc(sizeof(S) * cap);
     int nc = 1, frame = 0, maxn = 0;
     memset(&cur[0], 0, sizeof(S));
-    cur[0] = (S){ p0.y, p0.vy, p0.flip, p0.ship, p0.ground, p0.held, p0.lastOrb, p0.lastPad };
+    cur[0] = MK(p0);
     int endx = L->endx * BLK, bestx = 0;
     while (nc > 0) {
-        int x = START_X + frame * SPEED;
-        if (x >= endx) { free(cur); free(nxt); return frame; }
+        for (int i = 0; i < nc; i++) { if (cur[i].x >= endx) { free(cur); free(nxt); return frame; } if (cur[i].x > bestx) bestx = cur[i].x; }
         int nn = 0;
         for (int i = 0; i < nc; i++)
             for (int h = 0; h < 2; h++) {
-                Player p = { x, cur[i].y, cur[i].vy, cur[i].flip, cur[i].ship, cur[i].ground, cur[i].held, cur[i].lastOrb, cur[i].lastPad, 0, 0 };
+                Player p = { cur[i].x, cur[i].y, cur[i].vy, cur[i].flip, cur[i].ship, cur[i].ground, cur[i].held, cur[i].lastOrb, cur[i].lastPad, 0, 0, cur[i].wave, cur[i].mini, cur[i].spd };
                 if (phys_step(&p, L, h)) continue;
-                if (nn < cap) { memset(&nxt[nn], 0, sizeof(S)); nxt[nn++] = (S){ p.y, p.vy, p.flip, p.ship, p.ground, p.held, p.lastOrb, p.lastPad }; }
+                if (nn < cap) { memset(&nxt[nn], 0, sizeof(S)); nxt[nn++] = MK(p); }
             }
         qsort(nxt, nn, sizeof(S), cmp);
         int m = 0;
         for (int i = 0; i < nn; i++) if (i == 0 || memcmp(&nxt[i], &nxt[i-1], sizeof(S))) nxt[m++] = nxt[i];
         S *t = cur; cur = nxt; nxt = t; nc = m; if (m > maxn) maxn = m;
-        frame++; bestx = x + SPEED;
+        frame++;
     }
     *failx = bestx / BLK; free(cur); free(nxt); return -1;
 }

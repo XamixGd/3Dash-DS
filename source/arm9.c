@@ -4,6 +4,7 @@
 #include "levelconv.h"
 #include "audio.h"
 #include "tex.h"
+#include "models.h"
 #include "../build/assets.h"
 
 void *memcpy(void *d, const void *s, unsigned n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
@@ -178,34 +179,57 @@ static void draw_spike(int x, int y, int rotc) {
     }
     MTX_POP = 1;
 }
-static void draw_pad(int x, int y, int rotc, u32 col) {
-    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + (rotc == 2 ? F12(0.88) : F12(0.12)), 0);
-    notex();
-    GFX_POLY_FORMAT = POLY_SOLID;
-    quad(col, 512, 512, -1700,-500,1400, 1700,-500,1400, 1700,500,1400, -1700,500,1400);
-    quad(shade(31,31,31,256), 512, 512, -1700,500,1400, 1700,500,1400, 1700,500,-1400, -1700,500,-1400);
-    MTX_POP = 1;
+// ---- 3D models converted from Models/Glbs by tools/mkmodels.py (Models/Ds/models.c): flat shaded triangle lists
+static void draw_model(const short *v, const unsigned short *c, int n) {
+    GFX_POLY_FORMAT = POLY_SOLID; notex(); GFX_BEGIN = 0;
+    for (int i = 0; i < n; i++, v += 9) { GFX_COLOR = c[i]; vtx(v[0], v[1], v[2]); vtx(v[3], v[4], v[5]); vtx(v[6], v[7], v[8]); }
 }
-// portals are rings (an annulus seen at an angle); gravity rings use the portal textures, mode portals are plain colour
-#define RING_N 20
-static void draw_ring(int x, int y, int n, int tid, u32 col) {          // n = height of the portal in blocks (a vertical run of portal tiles = one ring)
-    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + n * 2048, 0); roty(50);
-    if (tid >= 0) settex(tid); else notex();
-    GFX_POLY_FORMAT = POLY_SOLID; GFX_COLOR = col; GFX_BEGIN = 3;
-    int roy = n * 2048 + 1000, riy = roy - 1500, roz = F12(1.0), riz = F12(0.62);
-    for (int k = 0; k <= RING_N; k++) {
-        int a = (k % RING_N) * 360 / RING_N, sn = sin_tab[a], cs = sin_tab[(a + 90) % 360], u = k * (1024 / RING_N);
-        tc(u, 0);   vtx(cs * roz >> 12, sn * roy >> 12, 0);
-        tc(u, 512); vtx(cs * riz >> 12, sn * riy >> 12, 0);
+static inline u32 tinted(unsigned c, int r, int g, int b) { return (((c & 31) * (r + 1)) >> 5) | (((((c >> 5) & 31) * (g + 1)) >> 5) << 5) | (((((c >> 10) & 31) * (b + 1)) >> 5) << 10); }
+static void draw_model_tint(const short *v, const unsigned short *c, int n, int r, int g, int b) {      // grey shaded models, recoloured here
+    GFX_POLY_FORMAT = POLY_SOLID; notex(); GFX_BEGIN = 0;
+    for (int i = 0; i < n; i++, v += 9) { GFX_COLOR = tinted(c[i], r, g, b); vtx(v[0], v[1], v[2]); vtx(v[3], v[4], v[5]); vtx(v[6], v[7], v[8]); }
+}
+// pad = Pad.glb dome with the (recolourable) Pad texture put on it from above
+static void draw_pad(int x, int y, int rotc, int r, int g, int b) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); if (rotc == 2) rotz(180);
+    settex(TEX_PAD); GFX_POLY_FORMAT = POLY_SOLID; GFX_BEGIN = 0;
+    const short *v = model_pad_v, *t = model_pad_t;
+    for (int i = 0; i < model_pad_n; i++, v += 9, t += 6) {
+        GFX_COLOR = tinted(model_pad_c[i], r, g, b);
+        tc(t[0], t[1]); vtx(v[0], v[1], v[2]); tc(t[2], t[3]); vtx(v[3], v[4], v[5]); tc(t[4], t[5]); vtx(v[6], v[7], v[8]);
     }
     MTX_POP = 1;
 }
-static void draw_modeportal(int x, int y, int n, u32 col) { draw_ring(x, y, n, -1, col); }
+// portals: the oval ring models of the PC game (n = height in blocks, a vertical run of portal tiles = one portal), tinted per type
+static void draw_portal_model(int x, int y, int n, int turn, const short *v, const unsigned short *c, int cnt, int r, int g, int b) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + n * 2048, 0); if (turn == 1) roty(50); else if (turn == 2) roty(90);
+    if (n != 3) { MTX_SCALE = 4096; MTX_SCALE = n * 4096 / 3; MTX_SCALE = 4096; }
+    draw_model_tint(v, c, cnt, r, g, b); MTX_POP = 1;
+}
+static inline int col_r(u32 c) { return c & 31; }
+static inline int col_g(u32 c) { return (c >> 5) & 31; }
+static inline int col_b(u32 c) { return (c >> 10) & 31; }
 static void draw_endline(int endx) {
     MTX_PUSH = 0; trans(endx * 4096 + H, F12(6.5), 0);
     notex();
     quad(shade(4, 31, 12, 256), 512, 512, 0,-26624,F12(1.3), 0,-26624,F12(-1.3), 0,26624,F12(-1.3), 0,26624,F12(1.3));
     MTX_POP = 1;
+}
+static void draw_saw(int x, int y) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); rotz(-(frame_no * 14) % 360);
+    draw_model(model_saw_v, model_saw_c, model_saw_n); MTX_POP = 1;
+}
+static void draw_fsaw(int x, int y) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); rotz((frame_no * 6) % 360); roty((frame_no * 4) % 360);
+    draw_model(model_fsaw_v, model_fsaw_c, model_fsaw_n); MTX_POP = 1;
+}
+static void draw_chain(int x, int y) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0);
+    draw_model(model_chain_v, model_chain_c, model_chain_n); MTX_POP = 1;
+}
+static void draw_gspike(int x, int y, int rotc) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); if (rotc) rotz(-90 * rotc);
+    draw_model(model_gspike_v, model_gspike_c, model_gspike_n); MTX_POP = 1;
 }
 static void draw_billboard(int tid, int cxp, int cyp, int hs, u32 col) {
     settex(tid);
@@ -213,7 +237,6 @@ static void draw_billboard(int tid, int cxp, int cyp, int hs, u32 col) {
     quad(col, tex[tid].w * 16, tex[tid].h * 16, -hs,-hs,0, hs,-hs,0, hs,hs,0, -hs,hs,0);
     MTX_POP = 1;
 }
-static void draw_portal(int x, int y, int n, int flip) { draw_ring(x, y, n, flip ? TEX_GRAVY : TEX_GRAVB, 0x7FFF); }
 static void draw_cube(int cxp, int cyp, int rot, int sc) {          // face texture on +z (camera) and +x (travel direction), plain texture elsewhere
     MTX_PUSH = 0; trans(cxp, cyp, 0); rotz(rot);
     if (sc != 4096) { MTX_SCALE = sc; MTX_SCALE = sc; MTX_SCALE = sc; }
@@ -487,6 +510,25 @@ static void spawn_particles(void) {
         parts[i].vx = c * sp >> 12; parts[i].vy = (s * sp >> 12) + 50;
     }
 }
+// ---- colour changers: the sky / ground tint fades (about half a second) to the colour of the last trigger the cube has passed
+static int th_cur[2][3], th_tgt[2][3], th_next;                // [0]=sky [1]=ground, 8.8 fixed point RGB555 components
+static void theme_set_now(int w, int c) { for (int k = 0; k < 3; k++) th_cur[w][k] = th_tgt[w][k] = ((c >> (5 * k)) & 31) << 8; }
+static void theme_push(void) { sky_r = th_cur[0][0] >> 8; sky_g = th_cur[0][1] >> 8; sky_b = th_cur[0][2] >> 8; gnd_r = th_cur[1][0] >> 8; gnd_g = th_cur[1][1] >> 8; gnd_b = th_cur[1][2] >> 8; }
+static void theme_reset(int px) {                               // base colours of the level + every changer already behind px
+    theme_set_now(0, LD->bgColor16);
+    { int c = LD->groundColor16, r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31; if (r + g + b < 24) { r += 8; g += 8; b += 8; if (r > 31) r = 31; if (g > 31) g = 31; if (b > 31) b = 31; } theme_set_now(1, r | (g << 5) | (b << 10)); }
+    th_next = 0;
+    while (th_next < LV.nchg && LV.chg_x[th_next] * BLK <= px) { theme_set_now(LV.chg_w[th_next], LV.chg_c[th_next]); th_next++; }
+    theme_push();
+}
+static void theme_update(int px) {
+    while (th_next < LV.nchg && LV.chg_x[th_next] * BLK <= px) {
+        int w = LV.chg_w[th_next], c = LV.chg_c[th_next]; for (int k = 0; k < 3; k++) th_tgt[w][k] = ((c >> (5 * k)) & 31) << 8; th_next++;
+    }
+    for (int w = 0; w < 2; w++) for (int k = 0; k < 3; k++) th_cur[w][k] += (th_tgt[w][k] - th_cur[w][k]) >> 4;
+    theme_push();
+}
+static int trail_n;                              // wave trail length (see draw_trail)
 static void start_attempt(int from_checkpoint) {
     if (from_checkpoint && nchk > 0) { P = chk[nchk - 1]; }
     else { phys_init(&P); nchk = 0;
@@ -494,7 +536,8 @@ static void start_attempt(int from_checkpoint) {
         P.x += DEBUG_X * BLK;
 #endif
     }
-    frame_ctr = 0; death_t = 0; rot = 0;
+    frame_ctr = 0; death_t = 0; rot = 0; trail_n = 0;
+    theme_reset(P.x);
     attempts++;
     if (!practice) music_play(LD->audioId, 0);             // practice mode keeps its own looping track
 }
@@ -510,8 +553,10 @@ static void enter_level(int k) {
     start_attempt(0);
     draw_hud();
 }
+static int logo_wait = 0;                       // the menu logo is shown a few frames AFTER the 3D background has been drawn
+static void want_title(void) { logo_wait = 3; REG_BG3CNT = 0x6087; REG_BG0CNT = 0; }
 static void back_to_menu(void) {
-    state = ST_SELECT; top_title(); music_play(AUDIO_MENU_LOOP, 1); draw_select();
+    state = ST_SELECT; want_title(); music_play(AUDIO_MENU_LOOP, 1); draw_select();
 }
 static void render_level(void) {
     int cx = cam_x >> 12;
@@ -527,23 +572,37 @@ static void render_level(void) {
                 draw_block(x, y, !up && (y + 1) * 4096 < cam_y, !dn && y * 4096 > cam_y, !lf && x * 4096 > cam_x, !rt && (x + 1) * 4096 < cam_x, t == T_BLOCKFILL);
                 break; }
             case T_SPIKE: draw_spike(x, y, rc); break;
-            case T_GRAV_N: case T_GRAV_F: case T_PORTAL_CUBE: case T_PORTAL_SHIP: {
-                if (y > 0 && LV.d[x * LVL_H + y - 1] == t) break;                    // only the bottom tile of a vertical run draws the ring
+            case T_SAW: draw_saw(x, y); break;
+            case T_FSAW: draw_fsaw(x, y); break;
+            case T_CHAIN: draw_chain(x, y); break;
+            case T_GSPIKE: draw_gspike(x, y, rc); break;
+            case T_GRAV_N: case T_GRAV_F: case T_PORTAL_CUBE: case T_PORTAL_SHIP: case T_PORTAL_WAVE: case T_PORTAL_MINI: case T_PORTAL_NORMAL:
+            case T_SPD1: case T_SPD2: case T_SPD3: {
+                if (y > 0 && LV.d[x * LVL_H + y - 1] == t) break;                    // only the bottom tile of a vertical run draws the portal
                 int n = 1; while (y + n < LVL_H && LV.d[x * LVL_H + y + n] == t) n++;
-                if (t == T_PORTAL_CUBE) draw_modeportal(x, y, n, shade(4, 31, 10, 200));
-                else if (t == T_PORTAL_SHIP) draw_modeportal(x, y, n, shade(31, 8, 22, 200));
-                else draw_portal(x, y, n, t == T_GRAV_F);
+                switch (t) {
+                case T_GRAV_N: draw_portal_model(x, y, n, 1, model_gportal_v, model_gportal_c, model_gportal_n, 4, 20, 31); break;
+                case T_GRAV_F: draw_portal_model(x, y, n, 1, model_gportal_v, model_gportal_c, model_gportal_n, 31, 26, 2); break;
+                case T_PORTAL_CUBE: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 4, 31, 10); break;
+                case T_PORTAL_SHIP: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 31, 8, 22); break;
+                case T_PORTAL_WAVE: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 6, 22, 31); break;
+                case T_PORTAL_MINI: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 26, 8, 31); break;
+                case T_PORTAL_NORMAL: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 31, 20, 3); break;
+                case T_SPD1: draw_portal_model(x, y, n, 2, model_spd1_v, model_spd1_c, model_spd1_n, col_r(spd_col[0]), col_g(spd_col[0]), col_b(spd_col[0])); break;
+                case T_SPD2: draw_portal_model(x, y, n, 2, model_spd2_v, model_spd2_c, model_spd2_n, col_r(spd_col[1]), col_g(spd_col[1]), col_b(spd_col[1])); break;
+                default:     draw_portal_model(x, y, n, 2, model_spd3_v, model_spd3_c, model_spd3_n, col_r(spd_col[2]), col_g(spd_col[2]), col_b(spd_col[2])); break;
+                }
                 break; }
-            case T_ORB_Y: case T_ORB_B: case T_ORB_G: case T_ORB_P: {
-                int tex = t == T_ORB_Y ? TEX_ORBY : t == T_ORB_P ? TEX_ORBP : t == T_ORB_B ? TEX_ORBB : TEX_ORBG;
-                int pulse = 1700 + (sin_tab[(frame_no * 9) % 360] >> 5);
-                draw_billboard(tex, x * 4096 + H, y * 4096 + H, 1500, 0x7FFF);
-                draw_billboard(TEX_RING, x * 4096 + H, y * 4096 + H, pulse, 0x7FFF);
+            case T_ORB_Y: case T_ORB_B: case T_ORB_G: case T_ORB_P: {            // one grey Orb texture, recoloured with the vertex colour
+                u32 oc = t == T_ORB_Y ? shade(31, 27, 2, 256) : t == T_ORB_P ? shade(31, 10, 20, 256) : t == T_ORB_B ? shade(4, 22, 31, 256) : shade(6, 31, 8, 256);
+                int pulse = 2250 + (sin_tab[(frame_no * 9) % 360] >> 5);
+                draw_billboard(TEX_ORB, x * 4096 + H, y * 4096 + H, 1500, oc);
+                draw_billboard(TEX_RING, x * 4096 + H, y * 4096 + H, pulse, oc);
                 break; }
-            case T_PAD_Y: draw_pad(x, y, rc, shade(31, 28, 2, 256)); break;
-            case T_PAD_B: draw_pad(x, y, rc, shade(4, 24, 31, 256)); break;
-            case T_PAD_G: draw_pad(x, y, rc, shade(6, 31, 8, 256)); break;
-            case T_PAD_P: draw_pad(x, y, rc, shade(31, 10, 20, 256)); break;
+            case T_PAD_Y: draw_pad(x, y, rc, 31, 27, 2); break;
+            case T_PAD_B: draw_pad(x, y, rc, 4, 22, 31); break;
+            case T_PAD_R: draw_pad(x, y, rc, 31, 4, 4); break;
+            case T_PAD_P: draw_pad(x, y, rc, 31, 10, 20); break;
             default: break;
             }
         }
@@ -551,8 +610,9 @@ static void render_level(void) {
     if (LV.endx >= cx - 10 && LV.endx <= cx + 17) draw_endline(LV.endx);
     for (int i = 0; i < nchk && practice; i++) draw_billboard(TEX_CHECK, chk[i].x >> 2, (chk[i].y >> 2) + 3000, 1200, 0x7FFF);
 }
-static void draw_ship(int cxp, int cyp, int tilt, int flip) {
+static void draw_ship(int cxp, int cyp, int tilt, int flip, int sc) {
     MTX_PUSH = 0; trans(cxp, cyp, 0); rotz(tilt);
+    if (sc != 4096) { MTX_SCALE = sc; MTX_SCALE = sc; MTX_SCALE = sc; }
     if (flip) { MTX_SCALE = 4096; MTX_SCALE = -4096; MTX_SCALE = 4096; }
     notex();
     int hx = 2300, hy = 850, hz = 1700, o = -500;
@@ -566,11 +626,41 @@ static void draw_ship(int cxp, int cyp, int tilt, int flip) {
     MTX_POP = 1;
     MTX_POP = 1;
 }
+// ---- wave: a small pyramid pointing along its 45 degree flight direction + a ribbon trail
+#define TRAIL_N 28
+static int trail_x[TRAIL_N], trail_y[TRAIL_N];
+static void draw_wave(int cxp, int cyp, int dir, int sc) {            // dir: +1 up, -1 down, 0 flat
+    MTX_PUSH = 0; trans(cxp, cyp, 0); rotz(dir * 45);
+    if (sc != 4096) { MTX_SCALE = sc; MTX_SCALE = sc; MTX_SCALE = sc; }
+    notex(); GFX_POLY_FORMAT = POLY_SOLID; GFX_BEGIN = 0;
+    const int a = 3200, b = -2400, s = 1900;                          // apex (+x), base at -x
+    static const int cx_[4] = { s, -s, -s, s }, cy_[4] = { s, s, -s, -s };
+    static const u16 shd[4] = { 300, 230, 150, 200 };
+    for (int k = 0; k < 4; k++) {
+        int k2 = (k + 1) & 3;
+        GFX_COLOR = shade(6, 26, 31, shd[k]); vtx(a, 0, 0); vtx(b, cy_[k], cx_[k]); vtx(b, cy_[k2], cx_[k2]);
+    }
+    GFX_COLOR = shade(6, 26, 31, 120); vtx(b, s, s); vtx(b, -s, s); vtx(b, -s, -s);
+    vtx(b, s, s); vtx(b, -s, -s); vtx(b, s, -s);
+    MTX_POP = 1;
+}
+static void draw_trail(int cxp, int cyp, int hw) {
+    if (trail_n < 2) return;
+    MTX_PUSH = 0; trans(cxp, cyp, 0); notex(); GFX_POLY_FORMAT = POLY_SOLID; GFX_BEGIN = 3;
+    for (int i = 0; i < trail_n; i++) {
+        int dx = trail_x[i] - cxp, dy = trail_y[i] - cyp, w = hw * (i + 2) / (trail_n + 1);
+        GFX_COLOR = shade(8 + i, 26, 31, 256); vtx(dx, dy - w, 0); vtx(dx, dy + w, 0);
+    }
+    MTX_POP = 1;
+}
 static void play_frame(void) {
 #ifdef DEBUG_FREEZE
     return;                                   // debug: stand still at DEBUG_X to inspect the scene
 #endif
     int held = keys & (KEY_A | KEY_B | KEY_UP | KEY_L | KEY_R);
+#ifdef DEBUG_HELD
+    held = (frame_ctr / 20) & 1;                          // debug: press the button for 20 frames, release for 20
+#endif
     if ((keys_new & KEY_START) || tap(186, 156, 62, 28)) { state = ST_PAUSE; menu_focus = 0; music_pause(); sfx_play(SFX_BUTTON_CLICK); draw_pause(); return; }
     if (death_t == 0) {
         if (practice) {
@@ -578,13 +668,19 @@ static void play_frame(void) {
             if ((keys_new & KEY_Y) && nchk > 0) nchk--;
         }
         int crashed = phys_step(&P, &LV, held);
+        theme_update(P.x);
+        if (P.wave) {                                                      // trail of the wave
+            if (trail_n == TRAIL_N) { for (int i = 1; i < TRAIL_N; i++) { trail_x[i - 1] = trail_x[i]; trail_y[i - 1] = trail_y[i]; } trail_n--; }
+            trail_x[trail_n] = P.x >> 2; trail_y[trail_n] = P.y >> 2; trail_n++;
+        } else trail_n = 0;
 #ifdef DEBUG_GOD
         if (crashed) { P.dead = 0; P.y = HB; P.vy = 0; P.ground = 1; crashed = 0; }
 #endif
         if (crashed) { death_t = 1; spawn_particles(); sfx_play(SFX_DEATH); if (!practice) music_stop(); }
         else {
             frame_ctr++;
-            if (P.ship) rot = (P.vy * 35) / SHIP_MAX;
+            if (P.wave) rot = 0;
+            else if (P.ship) rot = (P.vy * 35) / SHIP_MAX;
             else if (P.ground) { int target = rot >= 0 ? ((rot + 45) / 90) * 90 : -(((-rot) + 45) / 90) * 90; int dd = target - rot; if (dd > -3 && dd < 3) rot = target; else rot += dd / 2; }
             else rot += P.flip ? 4 : -4;
             if (P.x >= LV.endx * BLK) { state = ST_WIN; win_t = 0; music_stop(); sfx_play(SFX_END); best[cur] = 100; }
@@ -607,7 +703,12 @@ static void render_play(void) {
     draw_floor();
     render_level();
     GFX_POLY_FORMAT = POLY_SOLID; cur_tex = -1;
-    if (death_t == 0) { if (P.ship) draw_ship(P.x >> 2, P.y >> 2, rot, P.flip); else draw_cube(P.x >> 2, P.y >> 2, rot, 4096); }
+    int psc = P.mini ? 2458 : 4096;
+    if (death_t == 0) {
+        if (P.wave) { draw_trail(P.x >> 2, P.y >> 2, P.mini ? 600 : 1000); draw_wave(P.x >> 2, P.y >> 2, P.vy > 0 ? 1 : P.vy < 0 ? -1 : 0, psc); }
+        else if (P.ship) draw_ship(P.x >> 2, P.y >> 2, rot, P.flip, psc);
+        else draw_cube(P.x >> 2, P.y >> 2, rot, psc);
+    }
     else for (int i = 0; i < 14; i++) if (death_t < 40) draw_cube(parts[i].x, parts[i].y, death_t * 12 + i * 30, 900);
     REG_BG3X = 0;
 }
@@ -655,6 +756,7 @@ int main(void) {
         wait_vblank();
         frame_no++; read_keys();
         music_update();
+        if (logo_wait && --logo_wait == 0) top_title();
         GFX_CLEAR_COLOR = 0x3F000000;
         switch (state) {
         case ST_TITLE: {
@@ -671,7 +773,7 @@ int main(void) {
             break; }
         case ST_ABOUT:
             spin += 2;
-            if (tap(8, 160, 70, 26) || (keys_new & KEY_B)) { sfx_play(SFX_BUTTON_CLICK); state = ST_TITLE; top_title(); draw_title(); }
+            if (tap(8, 160, 70, 26) || (keys_new & KEY_B)) { sfx_play(SFX_BUTTON_CLICK); state = ST_TITLE; want_title(); draw_title(); }
             else if (t_down != t_prev) draw_about();
             break;
         case ST_SELECT: {

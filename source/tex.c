@@ -8,6 +8,7 @@
 Tex tex[TEX_COUNT];
 u16 icon_px[ICON_COUNT][32 * 32]; u8 icon_w[ICON_COUNT], icon_h[ICON_COUNT];
 u16 img_sky[3][256 * 192]; u16 img_pause[256 * 192]; u8 btn_corner[64], btn_fill_a;
+u16 spd_col[3];
 u16 img_logo[256 * 192]; u8 img_logo_a[256 * 192];
 
 #define VRAM_TEX ((volatile u16*)0x06820000)     // bank B (LCD view) -> texture slot 0
@@ -78,13 +79,15 @@ void tex_init(void) {
         tex[TEX_SKY + k].pal = po >> 3;
     }
     // NSBTX archives
-    u32 n = nfs_load("Graphics/GamePlay/Orbs/Orbs.nsbtx", f_nsb, sizeof f_nsb);
+    u32 n = nfs_load("Graphics/GamePlay/OrbsAndPads/OrbAndPad.nsbtx", f_nsb, sizeof f_nsb);
     TexSrc t[8]; u32 pbs[8];
-    if (n && nsbtx_parse(f_nsb, n, t, pbs, 8) >= 5) {          // Ring, YellowOrb, PinkOrb, GreenOrb, BlueOrb
-        static const int ids[5] = { TEX_RING, TEX_ORBY, TEX_ORBP, TEX_ORBG, TEX_ORBB };
-        static const int ic[5] = { -1, ICON_ORBY, ICON_ORBP, ICON_ORBG, ICON_ORBB };
-        for (int i = 0; i < 5; i++) { upload(ids[i], &t[i], pbs[i], 1); if (ic[i] >= 0) to_icon(ic[i], &t[i]); }
+    if (n && nsbtx_parse(f_nsb, n, t, pbs, 8) >= 3) {          // Orb (grey, recoloured with the vertex colour), Pad (same), Ring, Blackorb
+        upload(TEX_ORB, &t[0], pbs[0], 1); upload(TEX_PAD, &t[1], pbs[1], 1); upload(TEX_RING, &t[2], pbs[2], 1);
     }
+    // speed portal colours = first palette entry of Graphics/GamePlay/{1,2,3}xSpeedPortal.ntfp
+    { static const char *const sp[3] = { "Graphics/GamePlay/1xSpeedPortal.ntfp", "Graphics/GamePlay/2xSpeedPortal.ntfp", "Graphics/GamePlay/3xSpeedPortal.ntfp" };
+      static const u16 def[3] = { 0x7F40, 0x03E0, 0x601F };
+      for (int i = 0; i < 3; i++) { spd_col[i] = def[i]; if (nfs_load(sp[i], f_pal, sizeof f_pal) >= 2) spd_col[i] = *(const u16*)f_pal & 0x7FFF; } }
     n = nfs_load("Graphics/Shared/PlayerTextures.nsbtx", f_nsb, sizeof f_nsb);
     if (n && nsbtx_parse(f_nsb, n, t, pbs, 8) >= 1) { upload(TEX_PLAYER, &t[0], pbs[0], 1); to_icon(ICON_CUBE, &t[0]); if (nsbtx_parse(f_nsb, n, t, pbs, 8) >= 2) upload(TEX_PLAYER2, &t[1], pbs[1], 1); }
     n = nfs_load("Graphics/Menu/DifficultyFaces.nsbtx", f_nsb, sizeof f_nsb);
@@ -94,8 +97,8 @@ void tex_init(void) {
     if (load_ntf("Graphics/Shared/Slider", TF_A5I3, 16, 16, 0, &s, &pb)) to_icon(ICON_SLIDER, &s);
     if (load_ntf("Graphics/Shared/SoundIcon", TF_COMP, 16, 16, 0, &s, &pb)) to_icon(ICON_SOUND, &s);
     if (load_ntf("Graphics/Shared/PauseScreen", TF_4COL, 256, 192, 0, &s, &pb)) tex_decode(&s, img_pause);
-    if (load_ntf("Graphics/Menu/MenuBotton/MenuButton1", TF_A5I3, 8, 8, 0, &s, &pb)) for (int i = 0; i < 64; i++) btn_corner[i] = f_dat[i] >> 3;   // alpha 0..31 of the rounded corner
-    if (load_ntf("Graphics/Menu/MenuBotton/MenuButton2", TF_A5I3, 8, 8, 0, &s, &pb)) btn_fill_a = f_dat[0] >> 3;
+    if (load_ntf("Graphics/Menu/MenuButton/MenuButton1", TF_A5I3, 8, 8, 0, &s, &pb)) for (int i = 0; i < 64; i++) btn_corner[i] = f_dat[i] >> 3;   // alpha 0..31 of the rounded corner
+    if (load_ntf("Graphics/Menu/MenuButton/MenuButton2", TF_A5I3, 8, 8, 0, &s, &pb)) btn_fill_a = f_dat[0] >> 3;
     for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { icon_px[ICON_EGG][j * 8 + i] = egg_px[j * 8 + i]; }
     icon_w[ICON_EGG] = icon_h[ICON_EGG] = 8;
     // 2D layers: SkyBox / SkyBox2 (tinted later), Logo
