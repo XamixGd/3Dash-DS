@@ -20,6 +20,16 @@ static void card_read(u32 addr, void *dst, u32 len) {            // addr and len
     for (u32 o = 0; o < len; o += 512) { card_read512(addr + o, d); d += 128; }
 }
 
+// 4096-byte read (addr multiple of 4096): one command instead of eight, so the card's access latency is paid once.
+static void card_read4k(u32 addr, u32 *dst) {
+    while (REG_ROMCTRL & (1u << 31)) ;
+    REG_AUXSPICNT = 0xA000;
+    REG_CARD_CMD(0) = 0xB7; REG_CARD_CMD(1) = addr >> 24; REG_CARD_CMD(2) = addr >> 16;
+    REG_CARD_CMD(3) = addr >> 8; REG_CARD_CMD(4) = addr; REG_CARD_CMD(5) = 0; REG_CARD_CMD(6) = 0; REG_CARD_CMD(7) = 0;
+    REG_ROMCTRL = (1u << 31) | (1u << 29) | (1u << 27) | (4u << 24) | 0x1FFF | (0x3F << 16);
+    do { if (REG_ROMCTRL & (1u << 23)) { u32 w = REG_CARD_DATA; if (dst) *dst++ = w; } } while (REG_ROMCTRL & (1u << 31));
+}
+
 // ------------------------------------------------------------------ NitroFS
 static u32 fnt_off, fnt_size, fat_off, fat_size;
 static u8  fnt_buf[8192] __attribute__((aligned(4)));
@@ -135,29 +145,43 @@ static struct {
     u32 restart_sample;                  // where a pause/resume continues
     u32 timer;
 } ms;
-static u8 blk[512] __attribute__((aligned(4))); static u32 blk_addr = 0xFFFFFFFF;
+static u8 blk[4096] __attribute__((aligned(4))); static u32 blk_addr = 0xFFFFFFFF;
 static inline u8 src_byte(u32 off) {
-    u32 a = ms.w.rom + ms.w.dataOff + off, base = a & ~511u;
-    if (base != blk_addr) { card_read512(base, (u32*)blk); blk_addr = base; }
-    return blk[a & 511];
+    u32 a = ms.w.rom + ms.w.dataOff + off, base = a & ~4095u;
+    if (base != blk_addr) { card_read4k(base, (u32*)blk); blk_addr = base; }
+    return blk[a & 4095];
 }
 static void produce(int n) {
     int bpf = ms.w.ch * (ms.w.bits / 8);
-    for (int i = 0; i < n; i++) {
-        s16 l = 0, r = 0;
+    while (n > 0) {
         u32 endpos = (ms.loop && ms.w.hasLoop) ? (ms.w.loopE + 1) * bpf : ms.w.dataLen;      // loop end from the WAV 'smpl' chunk
-        if (ms.pos + bpf > endpos) { if (ms.loop) ms.pos = ms.w.hasLoop ? ms.w.loopS * bpf : 0; }
-        if (ms.pos + bpf <= ms.w.dataLen) {
-            if (ms.w.bits == 16) {
-                l = (s16)(src_byte(ms.pos) | (src_byte(ms.pos + 1) << 8)); r = l;
-                if (ms.w.ch == 2) r = (s16)(src_byte(ms.pos + 2) | (src_byte(ms.pos + 3) << 8));
-            } else {
-                l = (s16)((src_byte(ms.pos) - 128) << 8); r = l;
-                if (ms.w.ch == 2) r = (s16)((src_byte(ms.pos + 1) - 128) << 8);
-            }
-            ms.pos += bpf;
+        if (ms.pos + bpf > endpos && ms.loop) ms.pos = ms.w.hasLoop ? ms.w.loopS * bpf : 0;
+        if (ms.pos + bpf > ms.w.dataLen) {                                   // end of the song: silence
+            while (n-- > 0) { ringL[ms.written & (RING - 1)] = 0; ringR[ms.written & (RING - 1)] = 0; ms.written++; }
+            return;
         }
-        ringL[ms.written & (RING - 1)] = l; ringR[ms.written & (RING - 1)] = r; ms.written++;
+        u32 a = ms.w.rom + ms.w.dataOff + ms.pos, base = a & ~4095u, inb = a & 4095;
+        if (base != blk_addr) { card_read4k(base, (u32*)blk); blk_addr = base; }
+        int run = (int)((endpos - ms.pos) / bpf); int inblk = (int)((4096 - inb) / bpf);
+        if (inblk < 1 || (inb % bpf)) {                                       // a sample straddling two blocks (never happens with normal WAVs)
+            s16 l = 0, r = 0;
+            if (ms.w.bits == 16) { l = (s16)(src_byte(ms.pos) | (src_byte(ms.pos + 1) << 8)); r = ms.w.ch == 2 ? (s16)(src_byte(ms.pos + 2) | (src_byte(ms.pos + 3) << 8)) : l; }
+            else { l = (s16)((src_byte(ms.pos) - 128) << 8); r = ms.w.ch == 2 ? (s16)((src_byte(ms.pos + 1) - 128) << 8) : l; }
+            ringL[ms.written & (RING - 1)] = l; ringR[ms.written & (RING - 1)] = r; ms.written++; ms.pos += bpf; n--; continue;
+        }
+        if (run > inblk) run = inblk;
+        if (run > n) run = n;
+        u32 w = ms.written;
+        if (ms.w.bits == 16) {                                                // fast path: straight from the 4 KB block
+            const s16 *p = (const s16*)(blk + inb);
+            if (ms.w.ch == 2) for (int k = 0; k < run; k++, w++) { ringL[w & (RING - 1)] = p[0]; ringR[w & (RING - 1)] = p[1]; p += 2; }
+            else              for (int k = 0; k < run; k++, w++) { s16 v = *p++; ringL[w & (RING - 1)] = v; ringR[w & (RING - 1)] = v; }
+        } else {
+            const u8 *p = blk + inb;
+            if (ms.w.ch == 2) for (int k = 0; k < run; k++, w++) { ringL[w & (RING - 1)] = (s16)((p[0] - 128) << 8); ringR[w & (RING - 1)] = (s16)((p[1] - 128) << 8); p += 2; }
+            else              for (int k = 0; k < run; k++, w++) { s16 v = (s16)((*p++ - 128) << 8); ringL[w & (RING - 1)] = v; ringR[w & (RING - 1)] = v; }
+        }
+        ms.written = w; ms.pos += run * bpf; n -= run;
     }
 }
 static int g_vol = 100;                                       // master volume 0..100 (percent)
