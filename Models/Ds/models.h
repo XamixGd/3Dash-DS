@@ -1,14 +1,18 @@
+// includes every converted model (one .c/.h pair per model in this directory)
 #ifndef MODELS_H
 #define MODELS_H
-extern const short model_saw_v[]; extern const unsigned short model_saw_c[]; extern const int model_saw_n;
-extern const short model_fsaw_v[]; extern const unsigned short model_fsaw_c[]; extern const int model_fsaw_n;
-extern const short model_chain_v[]; extern const unsigned short model_chain_c[]; extern const int model_chain_n;
-extern const short model_gspike_v[]; extern const unsigned short model_gspike_c[]; extern const int model_gspike_n;
-extern const short model_mportal_v[]; extern const unsigned short model_mportal_c[]; extern const int model_mportal_n;
-extern const short model_gportal_v[]; extern const unsigned short model_gportal_c[]; extern const int model_gportal_n;
-extern const short model_pad_t[];
-extern const short model_pad_v[]; extern const unsigned short model_pad_c[]; extern const int model_pad_n;
-extern const short model_spd1_v[]; extern const unsigned short model_spd1_c[]; extern const int model_spd1_n;
-extern const short model_spd2_v[]; extern const unsigned short model_spd2_c[]; extern const int model_spd2_n;
-extern const short model_spd3_v[]; extern const unsigned short model_spd3_c[]; extern const int model_spd3_n;
+#include "saw.h"
+#include "farafluid_saw.h"
+#include "chain.h"
+#include "ground_spike.h"
+#include "mode_portal.h"
+#include "gravity_portal.h"
+#include "pad.h"
+#include "speed_portal_1x.h"
+#include "speed_portal_2x.h"
+#include "speed_portal_3x.h"
+#include "cube.h"
+#include "ship.h"
+#include "wave.h"
+#define MODEL_FIXED 0x8000   // colour bit 15: not tinted
 #endif

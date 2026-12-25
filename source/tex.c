@@ -81,8 +81,11 @@ void tex_init(void) {
     // NSBTX archives
     u32 n = nfs_load("Graphics/GamePlay/OrbsAndPads/OrbAndPad.nsbtx", f_nsb, sizeof f_nsb);
     TexSrc t[8]; u32 pbs[8];
-    if (n && nsbtx_parse(f_nsb, n, t, pbs, 8) >= 3) {          // Orb (grey, recoloured with the vertex colour), Pad (same), Ring, Blackorb
+    int nt = n ? nsbtx_parse(f_nsb, n, t, pbs, 8) : 0;
+    if (nt >= 3) {          // Orb (grey, recoloured with the vertex colour), Pad (same), Ring, Blackorb, Light (white shine spot)
         upload(TEX_ORB, &t[0], pbs[0], 1); upload(TEX_PAD, &t[1], pbs[1], 1); upload(TEX_RING, &t[2], pbs[2], 1);
+        if (nt >= 4) upload(TEX_BLACKORB, &t[3], pbs[3], 1);
+        if (nt >= 5) upload(TEX_LIGHT, &t[4], pbs[4], 1);
     }
     // speed portal colours = first palette entry of Graphics/GamePlay/{1,2,3}xSpeedPortal.ntfp
     { static const char *const sp[3] = { "Graphics/GamePlay/1xSpeedPortal.ntfp", "Graphics/GamePlay/2xSpeedPortal.ntfp", "Graphics/GamePlay/3xSpeedPortal.ntfp" };

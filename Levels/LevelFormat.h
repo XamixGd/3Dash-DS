@@ -32,6 +32,7 @@ enum {
     OBJ_BG_CHANGER = 21,       // trigger: when the cube passes it the sky tint fades to the colour stored in 'rotation' (RGB555)
     OBJ_GROUND_CHANGER = 22,   // same for the ground tint
     OBJ_PORTAL_WAVE = 23, OBJ_PORTAL_MINI, OBJ_PORTAL_NORMAL,    // wave mode / mini size / back to normal size
-    OBJ_SPEED_1X = 26, OBJ_SPEED_2X, OBJ_SPEED_3X                // speed portals
+    OBJ_SPEED_1X = 26, OBJ_SPEED_2X, OBJ_SPEED_3X,               // speed portals
+    OBJ_ORB_BLACK = 29                                           // black orb: slams the cube downwards
 };
 #endif

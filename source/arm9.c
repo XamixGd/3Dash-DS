@@ -187,8 +187,10 @@ static void draw_model(const short *v, const unsigned short *c, int n) {
 static inline u32 tinted(unsigned c, int r, int g, int b) { return (((c & 31) * (r + 1)) >> 5) | (((((c >> 5) & 31) * (g + 1)) >> 5) << 5) | (((((c >> 10) & 31) * (b + 1)) >> 5) << 10); }
 static void draw_model_tint(const short *v, const unsigned short *c, int n, int r, int g, int b) {      // grey shaded models, recoloured here
     GFX_POLY_FORMAT = POLY_SOLID; notex(); GFX_BEGIN = 0;
-    for (int i = 0; i < n; i++, v += 9) { GFX_COLOR = tinted(c[i], r, g, b); vtx(v[0], v[1], v[2]); vtx(v[3], v[4], v[5]); vtx(v[6], v[7], v[8]); }
+    for (int i = 0; i < n; i++, v += 9) { GFX_COLOR = (c[i] & 0x8000) ? (c[i] & 0x7FFF) : tinted(c[i], r, g, b);   // bit 15 = fixed colour (black portal body)
+        vtx(v[0], v[1], v[2]); vtx(v[3], v[4], v[5]); vtx(v[6], v[7], v[8]); }
 }
+static void draw_billboard_z(int tid, int cxp, int cyp, int hs, u32 col, int z);
 // pad = Pad.glb dome with the (recolourable) Pad texture put on it from above
 static void draw_pad(int x, int y, int rotc, int r, int g, int b) {
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); if (rotc == 2) rotz(180);
@@ -198,12 +200,13 @@ static void draw_pad(int x, int y, int rotc, int r, int g, int b) {
         GFX_COLOR = tinted(model_pad_c[i], r, g, b);
         tc(t[0], t[1]); vtx(v[0], v[1], v[2]); tc(t[2], t[3]); vtx(v[3], v[4], v[5]); tc(t[4], t[5]); vtx(v[6], v[7], v[8]);
     }
+    draw_billboard_z(TEX_LIGHT, 0, -1500, 700, 0x7FFF, F12(0.45));      // white shine spot on top of the pad
     MTX_POP = 1;
 }
 // portals: the oval ring models of the PC game (n = height in blocks, a vertical run of portal tiles = one portal), tinted per type
-static void draw_portal_model(int x, int y, int n, int turn, const short *v, const unsigned short *c, int cnt, int r, int g, int b) {
-    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + n * 2048, 0); if (turn == 1) roty(50); else if (turn == 2) roty(90);
-    if (n != 3) { MTX_SCALE = 4096; MTX_SCALE = n * 4096 / 3; MTX_SCALE = 4096; }
+static void draw_portal_model(int x, int y, int turn, int sx, int sy, const short *v, const unsigned short *c, int cnt, int r, int g, int b) {
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); if (turn == 1) roty(-50); else if (turn == 2) roty(90);   // coloured part on the left, black part on the right
+    MTX_SCALE = sx; MTX_SCALE = sy; MTX_SCALE = 4096;
     draw_model_tint(v, c, cnt, r, g, b); MTX_POP = 1;
 }
 static inline int col_r(u32 c) { return c & 31; }
@@ -221,7 +224,7 @@ static void draw_saw(int x, int y) {
 }
 static void draw_fsaw(int x, int y) {
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); rotz((frame_no * 6) % 360); roty((frame_no * 4) % 360);
-    draw_model(model_fsaw_v, model_fsaw_c, model_fsaw_n); MTX_POP = 1;
+    draw_model(model_farafluid_saw_v, model_farafluid_saw_c, model_farafluid_saw_n); MTX_POP = 1;
 }
 static void draw_chain(int x, int y) {
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0);
@@ -229,24 +232,31 @@ static void draw_chain(int x, int y) {
 }
 static void draw_gspike(int x, int y, int rotc) {
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); if (rotc) rotz(-90 * rotc);
-    draw_model(model_gspike_v, model_gspike_c, model_gspike_n); MTX_POP = 1;
+    draw_model(model_ground_spike_v, model_ground_spike_c, model_ground_spike_n); MTX_POP = 1;
 }
-static void draw_billboard(int tid, int cxp, int cyp, int hs, u32 col) {
+static void draw_billboard_z(int tid, int cxp, int cyp, int hs, u32 col, int z) {
     settex(tid);
-    MTX_PUSH = 0; trans(cxp, cyp, F12(0.3));
+    MTX_PUSH = 0; trans(cxp, cyp, z);
     quad(col, tex[tid].w * 16, tex[tid].h * 16, -hs,-hs,0, hs,-hs,0, hs,hs,0, -hs,hs,0);
     MTX_POP = 1;
 }
-static void draw_cube(int cxp, int cyp, int rot, int sc) {          // face texture on +z (camera) and +x (travel direction), plain texture elsewhere
+static inline void draw_billboard(int tid, int cxp, int cyp, int hs, u32 col) { draw_billboard_z(tid, cxp, cyp, hs, col, F12(0.3)); }
+// player cube = Models/Ds/cube.c: the two EYE faces (front +z / back -z) use the Player texture, the four plain faces the Player2 texture
+static void cube_geo(void) {
+    const short *v = model_cube_v, *t = model_cube_t;
+    for (int pass = 0; pass < 2; pass++) {
+        int a = pass ? MODEL_CUBE_EYE_TRIS : 0, b = pass ? model_cube_n : MODEL_CUBE_EYE_TRIS;
+        settex(pass ? TEX_PLAYER2 : TEX_PLAYER); GFX_POLY_FORMAT = POLY_SOLID; GFX_BEGIN = 0;
+        for (int i = a; i < b; i++) {
+            const short *vv = v + i * 9, *tt = t + i * 6; GFX_COLOR = model_cube_c[i];
+            tc(tt[0], tt[1]); vtx(vv[0], vv[1], vv[2]); tc(tt[2], tt[3]); vtx(vv[3], vv[4], vv[5]); tc(tt[4], tt[5]); vtx(vv[6], vv[7], vv[8]);
+        }
+    }
+}
+static void draw_cube(int cxp, int cyp, int rot, int sc) {
     MTX_PUSH = 0; trans(cxp, cyp, 0); rotz(rot);
     if (sc != 4096) { MTX_SCALE = sc; MTX_SCALE = sc; MTX_SCALE = sc; }
-    settex(TEX_PLAYER);
-    quad(0x7FFF, 512, 512, -H,-H,H, H,-H,H, H,H,H, -H,H,H);
-    quad(shade(31, 31, 31, 170), 512, 512, H,-H,H, H,-H,-H, H,H,-H, H,H,H);
-    settex(TEX_PLAYER2);
-    quad(shade(31, 31, 31, 200), 512, 512, -H,H,H, H,H,H, H,H,-H, -H,H,-H);
-    quad(shade(31, 31, 31, 140), 512, 512, -H,-H,-H, H,-H,-H, H,-H,H, -H,-H,H);
-    quad(shade(31, 31, 31, 170), 512, 512, -H,-H,-H, -H,-H,H, -H,H,H, -H,H,-H);
+    cube_geo();
     MTX_POP = 1;
 }
 // ---- ground: horizontal Ground.ntft planes, 8 blocks wide x 6 deep per tile (the 256x192 picture), seamless from the camera to the horizon.
@@ -578,26 +588,25 @@ static void render_level(void) {
             case T_GSPIKE: draw_gspike(x, y, rc); break;
             case T_GRAV_N: case T_GRAV_F: case T_PORTAL_CUBE: case T_PORTAL_SHIP: case T_PORTAL_WAVE: case T_PORTAL_MINI: case T_PORTAL_NORMAL:
             case T_SPD1: case T_SPD2: case T_SPD3: {
-                if (y > 0 && LV.d[x * LVL_H + y - 1] == t) break;                    // only the bottom tile of a vertical run draws the portal
-                int n = 1; while (y + n < LVL_H && LV.d[x * LVL_H + y + n] == t) n++;
                 switch (t) {
-                case T_GRAV_N: draw_portal_model(x, y, n, 1, model_gportal_v, model_gportal_c, model_gportal_n, 4, 20, 31); break;
-                case T_GRAV_F: draw_portal_model(x, y, n, 1, model_gportal_v, model_gportal_c, model_gportal_n, 31, 26, 2); break;
-                case T_PORTAL_CUBE: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 4, 31, 10); break;
-                case T_PORTAL_SHIP: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 31, 8, 22); break;
-                case T_PORTAL_WAVE: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 6, 22, 31); break;
-                case T_PORTAL_MINI: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 26, 8, 31); break;
-                case T_PORTAL_NORMAL: draw_portal_model(x, y, n, 1, model_mportal_v, model_mportal_c, model_mportal_n, 31, 20, 3); break;
-                case T_SPD1: draw_portal_model(x, y, n, 2, model_spd1_v, model_spd1_c, model_spd1_n, col_r(spd_col[0]), col_g(spd_col[0]), col_b(spd_col[0])); break;
-                case T_SPD2: draw_portal_model(x, y, n, 2, model_spd2_v, model_spd2_c, model_spd2_n, col_r(spd_col[1]), col_g(spd_col[1]), col_b(spd_col[1])); break;
-                default:     draw_portal_model(x, y, n, 2, model_spd3_v, model_spd3_c, model_spd3_n, col_r(spd_col[2]), col_g(spd_col[2]), col_b(spd_col[2])); break;
+                case T_GRAV_N: draw_portal_model(x, y, 1, 2250, 4096, model_gravity_portal_v, model_gravity_portal_c, model_gravity_portal_n, 4, 20, 31); break;
+                case T_GRAV_F: draw_portal_model(x, y, 1, 2250, 4096, model_gravity_portal_v, model_gravity_portal_c, model_gravity_portal_n, 31, 26, 2); break;
+                case T_PORTAL_CUBE: draw_portal_model(x, y, 1, 2250, 4096, model_mode_portal_v, model_mode_portal_c, model_mode_portal_n, 4, 31, 10); break;
+                case T_PORTAL_SHIP: draw_portal_model(x, y, 1, 2250, 4096, model_mode_portal_v, model_mode_portal_c, model_mode_portal_n, 31, 8, 22); break;
+                case T_PORTAL_WAVE: draw_portal_model(x, y, 1, 2250, 4096, model_mode_portal_v, model_mode_portal_c, model_mode_portal_n, 6, 22, 31); break;
+                case T_PORTAL_MINI: draw_portal_model(x, y, 1, 2250, 4096, model_mode_portal_v, model_mode_portal_c, model_mode_portal_n, 26, 8, 31); break;
+                case T_PORTAL_NORMAL: draw_portal_model(x, y, 1, 2250, 4096, model_mode_portal_v, model_mode_portal_c, model_mode_portal_n, 31, 20, 3); break;
+                case T_SPD1: draw_portal_model(x, y, 2, 4096, 4096, model_speed_portal_1x_v, model_speed_portal_1x_c, model_speed_portal_1x_n, col_r(spd_col[0]), col_g(spd_col[0]), col_b(spd_col[0])); break;
+                case T_SPD2: draw_portal_model(x, y, 2, 4096, 4096, model_speed_portal_2x_v, model_speed_portal_2x_c, model_speed_portal_2x_n, col_r(spd_col[1]), col_g(spd_col[1]), col_b(spd_col[1])); break;
+                default:     draw_portal_model(x, y, 2, 4096, 4096, model_speed_portal_3x_v, model_speed_portal_3x_c, model_speed_portal_3x_n, col_r(spd_col[2]), col_g(spd_col[2]), col_b(spd_col[2])); break;
                 }
                 break; }
-            case T_ORB_Y: case T_ORB_B: case T_ORB_G: case T_ORB_P: {            // one grey Orb texture, recoloured with the vertex colour
-                u32 oc = t == T_ORB_Y ? shade(31, 27, 2, 256) : t == T_ORB_P ? shade(31, 10, 20, 256) : t == T_ORB_B ? shade(4, 22, 31, 256) : shade(6, 31, 8, 256);
-                int pulse = 2250 + (sin_tab[(frame_no * 9) % 360] >> 5);
-                draw_billboard(TEX_ORB, x * 4096 + H, y * 4096 + H, 1500, oc);
-                draw_billboard(TEX_RING, x * 4096 + H, y * 4096 + H, pulse, oc);
+            case T_ORB_Y: case T_ORB_B: case T_ORB_G: case T_ORB_P: case T_ORB_K: {      // one grey Orb texture recoloured with the vertex colour; the Light texture (white shine) goes on top
+                int ox = x * 4096 + H, oy = y * 4096 + H, pulse = 2250 + (sin_tab[(frame_no * 9) % 360] >> 5);
+                if (t == T_ORB_K) draw_billboard(TEX_BLACKORB, ox, oy, 1500, 0x7FFF);       // dedicated black orb texture (not recoloured)
+                else draw_billboard(TEX_ORB, ox, oy, 1500, t == T_ORB_Y ? shade(31, 27, 2, 256) : t == T_ORB_P ? shade(31, 10, 20, 256) : t == T_ORB_B ? shade(4, 22, 31, 256) : shade(6, 31, 8, 256));
+                draw_billboard_z(TEX_LIGHT, ox, oy, 1500, 0x7FFF, F12(0.34));
+                draw_billboard(TEX_RING, ox, oy, pulse, 0x7FFF);                              // the ring stays white
                 break; }
             case T_PAD_Y: draw_pad(x, y, rc, 31, 27, 2); break;
             case T_PAD_B: draw_pad(x, y, rc, 4, 22, 31); break;
@@ -614,15 +623,9 @@ static void draw_ship(int cxp, int cyp, int tilt, int flip, int sc) {
     MTX_PUSH = 0; trans(cxp, cyp, 0); rotz(tilt);
     if (sc != 4096) { MTX_SCALE = sc; MTX_SCALE = sc; MTX_SCALE = sc; }
     if (flip) { MTX_SCALE = 4096; MTX_SCALE = -4096; MTX_SCALE = 4096; }
-    notex();
-    int hx = 2300, hy = 850, hz = 1700, o = -500;
-    quad(shade(31, 9, 22, 256), 512, 512, -hx,-hy+o,hz, hx,-hy+o,hz, hx,hy+o,hz, -hx,hy+o,hz);
-    quad(shade(31, 20, 28, 256), 512, 512, -hx,hy+o,hz, hx,hy+o,hz, hx,hy+o,-hz, -hx,hy+o,-hz);
-    quad(shade(31, 6, 14, 256), 512, 512, -hx,-hy+o,-hz, hx,-hy+o,-hz, hx,-hy+o,hz, -hx,-hy+o,hz);
-    quad(shade(31, 6, 14, 256), 512, 512, hx,-hy+o,hz, hx,-hy+o,-hz, hx,hy+o,-hz, hx,hy+o,hz);
-    settex(TEX_PLAYER);
+    draw_model(model_ship_v, model_ship_c, model_ship_n);                        // Models/Ds/ship.c
     MTX_PUSH = 0; trans(F12(0.1), F12(0.42), 0); MTX_SCALE = 2300; MTX_SCALE = 2300; MTX_SCALE = 2300;
-    quad(0x7FFF, 512, 512, -H,-H,H, H,-H,H, H,H,H, -H,H,H);
+    cube_geo();                                                                  // cabin = the cube model
     MTX_POP = 1;
     MTX_POP = 1;
 }
@@ -632,16 +635,7 @@ static int trail_x[TRAIL_N], trail_y[TRAIL_N];
 static void draw_wave(int cxp, int cyp, int dir, int sc) {            // dir: +1 up, -1 down, 0 flat
     MTX_PUSH = 0; trans(cxp, cyp, 0); rotz(dir * 45);
     if (sc != 4096) { MTX_SCALE = sc; MTX_SCALE = sc; MTX_SCALE = sc; }
-    notex(); GFX_POLY_FORMAT = POLY_SOLID; GFX_BEGIN = 0;
-    const int a = 3200, b = -2400, s = 1900;                          // apex (+x), base at -x
-    static const int cx_[4] = { s, -s, -s, s }, cy_[4] = { s, s, -s, -s };
-    static const u16 shd[4] = { 300, 230, 150, 200 };
-    for (int k = 0; k < 4; k++) {
-        int k2 = (k + 1) & 3;
-        GFX_COLOR = shade(6, 26, 31, shd[k]); vtx(a, 0, 0); vtx(b, cy_[k], cx_[k]); vtx(b, cy_[k2], cx_[k2]);
-    }
-    GFX_COLOR = shade(6, 26, 31, 120); vtx(b, s, s); vtx(b, -s, s); vtx(b, -s, -s);
-    vtx(b, s, s); vtx(b, -s, -s); vtx(b, s, -s);
+    draw_model(model_wave_v, model_wave_c, model_wave_n);                        // Models/Ds/wave.c
     MTX_POP = 1;
 }
 static void draw_trail(int cxp, int cyp, int hw) {

@@ -6,8 +6,10 @@ INC=-Isource -ILevels -IAudio -Ibuild -IModels/Ds
 CF9=-mcpu=arm946e-s -marm -O2 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -Wall -Wno-unused-function $(INC)
 CF7=-mcpu=arm7tdmi -marm -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Isource
 LEVELS=$(wildcard Levels/*.c)
+MODELS=$(wildcard Models/Ds/*.c)
+MOBJ=$(patsubst Models/Ds/%.c,build/obj/mdl_%.o,$(MODELS))
 LOBJ=$(patsubst Levels/%.c,build/obj/lvl_%.o,$(LEVELS))
-OBJ9=build/obj/crt0_9.o build/obj/arm9.o build/obj/audio.o build/obj/tex.o build/obj/texdec.o build/obj/levelconv.o build/obj/level_registry.o build/obj/assets.o build/obj/models.o $(LOBJ)
+OBJ9=build/obj/crt0_9.o build/obj/arm9.o build/obj/audio.o build/obj/tex.o build/obj/texdec.o build/obj/levelconv.o build/obj/level_registry.o build/obj/assets.o $(MOBJ) $(LOBJ)
 HDRS=$(wildcard source/*.h) Levels/LevelFormat.h Audio/AudioDatabase.h
 all: check 3Dash.nds
 .PHONY: models
@@ -19,11 +21,11 @@ build/obj:
 	mkdir -p build/obj
 build/assets.c build/assets.h: tools/convert.py tools/nftr.py Graphics/Menu/LeagueSpartanBold.nftr
 	python3 tools/convert.py
-# Models/Ds/models.c|h = the PC models (Models/Glbs/*.glb) converted for the DS. They are committed in the repo;
+# Models/Ds/*.c|h (one pair per model: saw.c, ship.c, cube.c ...) = the PC models (Models/Glbs/*.glb) converted for the DS. They are committed in the repo;
 # run "make models" after changing a .glb to regenerate them.
 models:
 	python3 -I tools/mkmodels.py . Models/Ds
-build/obj/models.o: Models/Ds/models.c Models/Ds/models.h | build/obj
+build/obj/mdl_%.o: Models/Ds/%.c Models/Ds/models.h | build/obj
 	$(CC) $(CF9) -c $< -o $@
 build/level_registry.c: $(LEVELS) Levels tools/mkregistry.py
 	python3 tools/mkregistry.py

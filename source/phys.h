@@ -13,6 +13,7 @@
 #define VMAX     9830
 #define PINK_V   4350
 #define PAD_Y_V  6400      // yellow / blue pad (editor: 12.5 px/frame)
+#define BLACK_V  7500      // black orb: slams the player towards the ground (gravity side)
 #define PAD_R_V  8300      // red pad: the strongest launch
 #define PAD_P_V  4350      // pink pad (editor: 8.5 px/frame)
 #define SHIP_LIFT 266      // ship mode (added for the editor's ship portals)
@@ -26,7 +27,7 @@
 enum { T_EMPTY=0, T_BLOCK=1, T_BLOCKFILL=2, T_SPIKE=3, T_GRAV_N=4, T_GRAV_F=5, T_PORTAL_CUBE=6, T_PORTAL_SHIP=7,
        T_ORB_Y=8, T_ORB_B=9, T_ORB_G=10, T_ORB_P=11, T_PAD_Y=12, T_PAD_B=13, T_PAD_R=14, T_PAD_P=15, T_END=16,
        T_SAW=17, T_FSAW=18, T_CHAIN=19, T_GSPIKE=20, T_BGCHG=21, T_GNDCHG=22,
-       T_PORTAL_WAVE=23, T_PORTAL_MINI=24, T_PORTAL_NORMAL=25, T_SPD1=26, T_SPD2=27, T_SPD3=28 };
+       T_ORB_K=29, T_PORTAL_WAVE=23, T_PORTAL_MINI=24, T_PORTAL_NORMAL=25, T_SPD1=26, T_SPD2=27, T_SPD3=28 };
 
 // speed portals: 1x / 2x / 3x (same ratios as the original game: 1.0, 1.243, 1.502)
 static const int SPEED_TAB[3] = { SPEED, 3309, 3999 };
@@ -90,8 +91,8 @@ static inline int circle_box_hit(int cx, int cy, int r, int x0, int x1, int y0, 
     int nx = cx < x0 ? x0 : cx > x1 ? x1 : cx, ny = cy < y0 ? y0 : cy > y1 ? y1 : cy;
     long long dx = cx - nx, dy = cy - ny; return dx * dx + dy * dy < (long long)r * r;
 }
-#define SAW_R   27500                // kill radius of the saw (the model is 4 blocks wide: radius 2 blocks = 32768)
-#define FSAW_R  21500                // spiky ball (model radius 1.55 block)
+#define SAW_R   20500                // kill radius of the saw (the model is 3 blocks wide: radius 1.5 blocks = 24576)
+#define FSAW_R  19000                // spiky ball (also 3 blocks wide)
 
 static inline int hazard_hit(const Level *L, const Player *p) {
     int hz = p_hz(p);
@@ -143,7 +144,7 @@ static inline int phys_step(Player *p, const Level *L, int held) {
                     else if (t == T_PORTAL_NORMAL) p->mini = 0;
                     else if (t >= T_SPD1) p->spd = t - T_SPD1;
                 }
-            } else if (t >= T_ORB_Y && t <= T_ORB_P && ty >= 0 && ty < LVL_H) {
+            } else if (((t >= T_ORB_Y && t <= T_ORB_P) || t == T_ORB_K) && ty >= 0 && ty < LVL_H) {
                 int dx = p->x - (tx*BLK + HB), dy = p->y - (ty*BLK + HB);
                 if (dx > -10200 && dx < 10200 && dy > -10200 && dy < 10200) { orbHit = tx * LVL_H + ty; orbType = t; }
             }
@@ -152,7 +153,8 @@ static inline int phys_step(Player *p, const Level *L, int held) {
     else if (press && orbHit != p->lastOrb && !p->wave) {
         int s = p->flip ? -1 : 1;
         p->lastOrb = orbHit; p->jumped = 1;
-        if (orbType == T_ORB_Y) p->vy = s * JUMP_V;
+        if (orbType == T_ORB_K) p->vy = -s * BLACK_V;
+        else if (orbType == T_ORB_Y) p->vy = s * JUMP_V;
         else if (orbType == T_ORB_P) p->vy = s * PINK_V;
         else if (orbType == T_ORB_B) { p->flip ^= 1; p->vy = (p->flip ? 1 : -1) * 1500; }
         else { p->flip ^= 1; p->vy = (p->flip ? 1 : -1) * (JUMP_V*3/4); }
