@@ -6,7 +6,9 @@ INC=-Isource -ILevels -IAudio -Ibuild -IModels/Ds
 CF9=-mcpu=arm946e-s -marm -O2 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -Wall -Wno-unused-function $(INC)
 CF7=-mcpu=arm7tdmi -marm -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Isource
 LEVELS=$(wildcard Levels/*.c)
-MODELS=$(wildcard Models/Ds/*.c)
+# if Models/Ds is missing/incomplete (e.g. models.h deleted by mistake) the converted models are regenerated from Models/Glbs
+$(if $(wildcard Models/Ds/models.h),,$(shell python3 -I tools/mkmodels.py . Models/Ds))
+MODELS=$(filter-out Models/Ds/models.c,$(wildcard Models/Ds/*.c))   # models.c = old single-file version, ignored
 MOBJ=$(patsubst Models/Ds/%.c,build/obj/mdl_%.o,$(MODELS))
 LOBJ=$(patsubst Levels/%.c,build/obj/lvl_%.o,$(LEVELS))
 OBJ9=build/obj/crt0_9.o build/obj/arm9.o build/obj/audio.o build/obj/tex.o build/obj/texdec.o build/obj/levelconv.o build/obj/level_registry.o build/obj/assets.o $(MOBJ) $(LOBJ)
