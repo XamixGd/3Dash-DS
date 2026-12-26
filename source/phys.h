@@ -12,7 +12,8 @@
 #define GRAV     317       // editor: 0.62 px/frame^2
 #define VMAX     9830
 #define PINK_V   4350
-#define PAD_Y_V  6400      // yellow / blue pad (editor: 12.5 px/frame)
+#define PAD_B_V  6400      // blue pad
+#define PAD_Y_V  7170      // yellow pad: exactly 1 block higher than before (v^2 + 2*GRAV*BLK)
 #define BLACK_V  7500      // black orb: slams the player towards the ground (gravity side)
 #define PAD_R_V  8300      // red pad: the strongest launch
 #define PAD_P_V  4350      // pink pad (editor: 8.5 px/frame)
@@ -55,8 +56,8 @@ typedef struct { const unsigned char *d; const unsigned char *r; int w; int endx
 
 static inline int is_full(int t) { return t == T_BLOCK || t == T_BLOCKFILL; }
 static inline int is_solid(int t) { return t == T_BLOCK || t == T_BLOCKFILL || t == T_SLAB; }
-// half slab (T_SLAB): the lower half of the tile, or the upper half when its rotation is 180
-static inline int slab_top_half(const Level *L, int tx, int ty) { return L->r[tx * LVL_H + ty] == 2; }
+// half slab (T_SLAB): the upper half of the tile by default (the model is never rotated), the lower half when its rotation is 180
+static inline int slab_top_half(const Level *L, int tx, int ty) { return L->r[tx * LVL_H + ty] != 2; }
 static inline int lv_tile(const Level *L, int tx, int ty) {
     if (ty < 0 || ty >= LVL_H) return T_BLOCK;     // floor and ceiling
     if (tx < 0 || tx >= L->w) return 0;
@@ -124,7 +125,7 @@ static inline void pad_launch(Player *p, int t) {
     int s;
     if (t == T_PAD_B) p->flip ^= 1;
     s = p->flip ? -1 : 1;
-    p->vy = s * (t == T_PAD_P ? PAD_P_V : t == T_PAD_R ? PAD_R_V : PAD_Y_V);
+    p->vy = s * (t == T_PAD_P ? PAD_P_V : t == T_PAD_R ? PAD_R_V : t == T_PAD_B ? PAD_B_V : PAD_Y_V);
     p->ground = 0; p->jumped = 1;
 }
 

@@ -604,7 +604,7 @@ static void render_level(void) {
                 int lf = is_full(lv_tile(&LV, x - 1, y)), rt = is_full(lv_tile(&LV, x + 1, y));
                 draw_block(x, y, !up && (y + 1) * 4096 < cam_y, !dn && y * 4096 > cam_y, !lf && x * 4096 > cam_x, !rt && (x + 1) * 4096 < cam_x, t == T_BLOCKFILL);
                 break; }
-            case T_SLAB: draw_slab(x, y, rc == 2, !is_full(lv_tile(&LV, x - 1, y)) && x * 4096 > cam_x, !is_full(lv_tile(&LV, x + 1, y)) && (x + 1) * 4096 < cam_x); break;
+            case T_SLAB: draw_slab(x, y, rc != 2, !is_full(lv_tile(&LV, x - 1, y)) && x * 4096 > cam_x, !is_full(lv_tile(&LV, x + 1, y)) && (x + 1) * 4096 < cam_x); break;
             case T_SPIKE: draw_spike(x, y, rc); break;
             case T_SAW: draw_saw(x, y); break;
             case T_FSAW: draw_fsaw(x, y); break;
