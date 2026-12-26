@@ -118,15 +118,15 @@ def main():
         cx, cy, cz = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, (max(zs) + min(zs)) / 2
         rw = max(max(xs) - min(xs), max(zs) - min(zs)) / 2 * 1.5; rh = (max(ys) - min(ys)) / 2 * 1.5
         facing = (max(xs) - min(xs)) > (max(zs) - min(zs))
-        th = 0.05; N = 6; tri = []
+        th = 0.09; N = 6; tri = []
         ring = lambda r, k: (cx + (r[0] * math.cos(2 * math.pi * k / N) if facing else 0), cy + r[1] * math.sin(2 * math.pi * k / N), cz + (0 if facing else r[0] * math.cos(2 * math.pi * k / N)))
         for k in range(N):
             a0, a1 = ring((rw, rh), k), ring((rw, rh), k + 1); b0, b1 = ring((rw - th, rh - th), k), ring((rw - th, rh - th), k + 1)
             tri += [(a0, a1, b0), (a1, b1, b0)]
-        items += shade_tris(tri, 2.0, (14, 14, 16))
+        items += shade_tris(tri, 0.8, (20, 20, 23))     # 4 links = exactly 1 block, so stacked chain tiles join up
     names.append(emit("chain", items, out, note="Chain.glb, 4 links"))
     v, t = load_model(os.path.join(G, "Spike Group.glb"), 0, lambda p: p, 1, lambda pth, mat: mat != "TranslucentBlack")
-    names.append(emit("ground_spike", shade_tris(decimate(v, t, 48), 1.0, (8, 8, 9)), out, note="Spike Group.glb (the 3 cones)"))
+    names.append(emit("ground_spike", shade_tris(decimate(v, t, 48), 1.0, (31, 31, 31)), out, uv=lambda pts: [(max(0, min(511, (q[0] + 1491) * 512 // 4247)), max(0, min(511, (1180 - q[1]) * 512 // 3277))) for q in pts], note="Spike Group.glb (the 3 cones), Spike texture"))
     # ---- game mode portal: black body (fixed colour) + coloured ring and 6 knobs (grey shades, tinted per portal type at run time)
     GM = os.path.join(G, "GameModePortals.glb")
     v, t = load_model(GM, 0, lambda p: p, 1, lambda pth, mat: "Sphere" not in pth and mat == "Material.001")

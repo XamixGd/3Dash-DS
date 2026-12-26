@@ -21,6 +21,11 @@ static void blit(volatile u32 *vram, const u16 *fb) {
     const u32 *s = (const u32*)fb;
     for (int i = 0; i < 256 * 192 / 2; i++) vram[i] = s[i];
 }
+// game clock: ARM9 timer 0 at 33.514 MHz / 1024 = 32728 Hz; one physics step = 1/59.83 s = 547 ticks (same rate as the editor playtest)
+#define TM0D   (*(volatile unsigned short *)0x04000100)
+#define TM0CNT (*(volatile unsigned short *)0x04000102)
+#define STEP_TICKS 547
+static unsigned short tk_last; static int tk_acc;
 static void wait_vblank(void) { while (REG_VCOUNT == 192) ; while (REG_VCOUNT != 192) ; }
 
 // ---------------------------------------------------------------- 2D drawing into the bottom framebuffer
@@ -151,6 +156,18 @@ static int tint_r = 10, tint_g = 20, tint_b = 31;      // blocks / spikes
 static int gnd_r = 10, gnd_g = 20, gnd_b = 31;         // ground + ceiling
 static int frame_no;
 
+// half slab: same Block texture as the full block, half a block high (lower half, or upper half when rotated 180)
+static void draw_slab(int x, int y, int upper, int left, int right) {
+    settex(TEX_BLOCK);
+    int y0 = upper ? 0 : -H, y1 = upper ? H : 0;
+    MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0);
+    quad(shade(31, 31, 31, 256), 512, 256, -H,y0,H, H,y0,H, H,y1,H, -H,y1,H);
+    quad(shade(31, 31, 31, 300), 512, 512, -H,y1,H, H,y1,H, H,y1,-H, -H,y1,-H);
+    quad(shade(31, 31, 31, 150), 512, 512, -H,y0,-H, H,y0,-H, H,y0,H, -H,y0,H);
+    if (left)  quad(shade(31, 31, 31, 170), 512, 256, -H,y0,-H, -H,y0,H, -H,y1,H, -H,y1,-H);
+    if (right) quad(shade(31, 31, 31, 170), 512, 256, H,y0,H, H,y0,-H, H,y1,-H, H,y1,H);
+    MTX_POP = 1;
+}
 static void draw_block(int x, int y, int top, int bottom, int left, int right, int fill) {   // blocks keep their own colours (never follow the level recolour)
     settex(fill ? TEX_BLOCKFILL : TEX_BLOCK);
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0);
@@ -232,7 +249,13 @@ static void draw_chain(int x, int y) {
 }
 static void draw_gspike(int x, int y, int rotc) {
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0); if (rotc) rotz(-90 * rotc);
-    draw_model(model_ground_spike_v, model_ground_spike_c, model_ground_spike_n); MTX_POP = 1;
+    settex(TEX_SPIKE); GFX_POLY_FORMAT = POLY_SOLID; GFX_BEGIN = 0;      // same texture as the normal spike
+    const short *v = model_ground_spike_v, *t = model_ground_spike_t;
+    for (int i = 0; i < model_ground_spike_n; i++, v += 9, t += 6) {
+        GFX_COLOR = model_ground_spike_c[i];
+        tc(t[0], t[1]); vtx(v[0], v[1], v[2]); tc(t[2], t[3]); vtx(v[3], v[4], v[5]); tc(t[4], t[5]); vtx(v[6], v[7], v[8]);
+    }
+    MTX_POP = 1;
 }
 static void draw_billboard_z(int tid, int cxp, int cyp, int hs, u32 col, int z) {
     settex(tid);
@@ -577,10 +600,11 @@ static void render_level(void) {
             int rc = LV.r[x * LVL_H + y];
             switch (t) {
             case T_BLOCK: case T_BLOCKFILL: {
-                int up = is_solid(lv_tile(&LV, x, y + 1)), dn = is_solid(lv_tile(&LV, x, y - 1));
-                int lf = is_solid(lv_tile(&LV, x - 1, y)), rt = is_solid(lv_tile(&LV, x + 1, y));
+                int up = is_full(lv_tile(&LV, x, y + 1)), dn = is_full(lv_tile(&LV, x, y - 1));
+                int lf = is_full(lv_tile(&LV, x - 1, y)), rt = is_full(lv_tile(&LV, x + 1, y));
                 draw_block(x, y, !up && (y + 1) * 4096 < cam_y, !dn && y * 4096 > cam_y, !lf && x * 4096 > cam_x, !rt && (x + 1) * 4096 < cam_x, t == T_BLOCKFILL);
                 break; }
+            case T_SLAB: draw_slab(x, y, rc == 2, !is_full(lv_tile(&LV, x - 1, y)) && x * 4096 > cam_x, !is_full(lv_tile(&LV, x + 1, y)) && (x + 1) * 4096 < cam_x); break;
             case T_SPIKE: draw_spike(x, y, rc); break;
             case T_SAW: draw_saw(x, y); break;
             case T_FSAW: draw_fsaw(x, y); break;
@@ -745,10 +769,12 @@ int main(void) {
 #ifdef DEBUG_LEVEL
     practice = DEBUG_PRACTICE; sel = DEBUG_LEVEL; pitch = 7; cam_y = F12(5); enter_level(sel);
 #endif
+    TM0CNT = 0; TM0CNT = 0x0083; tk_last = TM0D;       // timer 0 running, prescaler F/1024
     int spin = 0;
     for (;;) {
         wait_vblank();
         frame_no++; read_keys();
+        if (state != ST_PLAY) { tk_last = TM0D; tk_acc = 0; }
         music_update();
         if (logo_wait && --logo_wait == 0) top_title();
         GFX_CLEAR_COLOR = 0x3F000000;
@@ -786,9 +812,13 @@ int main(void) {
             if (ch) sfx_play(SFX_BUTTON_CLICK);
             if (ch || rel) draw_select();
             break; }
-        case ST_PLAY:
-            play_frame(); if (state == ST_PLAY || state == ST_WIN) render_play();
-            break;
+        case ST_PLAY: {                // physics runs on real time: if a frame takes longer than 1/60 s, several steps are played so the speed never changes
+            unsigned short now = TM0D; tk_acc += (unsigned short)(now - tk_last); tk_last = now;
+            int steps = 0; while (tk_acc + STEP_TICKS / 2 >= STEP_TICKS) { tk_acc -= STEP_TICKS; steps++; }
+            if (steps < 1) steps = 1; if (steps > 4) { steps = 4; tk_acc = 0; }
+            for (int s = 0; s < steps && state == ST_PLAY; s++) { play_frame(); if (s) keys_new = 0; }
+            if (state == ST_PLAY || state == ST_WIN) render_play();
+            break; }
         case ST_PAUSE:
             render_play();
             {

@@ -33,6 +33,7 @@ enum {
     OBJ_GROUND_CHANGER = 22,   // same for the ground tint
     OBJ_PORTAL_WAVE = 23, OBJ_PORTAL_MINI, OBJ_PORTAL_NORMAL,    // wave mode / mini size / back to normal size
     OBJ_SPEED_1X = 26, OBJ_SPEED_2X, OBJ_SPEED_3X,               // speed portals
+    OBJ_SLAB = 30,
     OBJ_ORB_BLACK = 29                                           // black orb: slams the cube downwards
 };
 #endif

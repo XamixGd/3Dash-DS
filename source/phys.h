@@ -27,7 +27,7 @@
 enum { T_EMPTY=0, T_BLOCK=1, T_BLOCKFILL=2, T_SPIKE=3, T_GRAV_N=4, T_GRAV_F=5, T_PORTAL_CUBE=6, T_PORTAL_SHIP=7,
        T_ORB_Y=8, T_ORB_B=9, T_ORB_G=10, T_ORB_P=11, T_PAD_Y=12, T_PAD_B=13, T_PAD_R=14, T_PAD_P=15, T_END=16,
        T_SAW=17, T_FSAW=18, T_CHAIN=19, T_GSPIKE=20, T_BGCHG=21, T_GNDCHG=22,
-       T_ORB_K=29, T_PORTAL_WAVE=23, T_PORTAL_MINI=24, T_PORTAL_NORMAL=25, T_SPD1=26, T_SPD2=27, T_SPD3=28 };
+       T_ORB_K=29, T_SLAB=30, T_PORTAL_WAVE=23, T_PORTAL_MINI=24, T_PORTAL_NORMAL=25, T_SPD1=26, T_SPD2=27, T_SPD3=28 };
 
 // speed portals: 1x / 2x / 3x (same ratios as the original game: 1.0, 1.243, 1.502)
 static const int SPEED_TAB[3] = { SPEED, 3309, 3999 };
@@ -53,11 +53,19 @@ typedef struct {
 typedef struct { const unsigned char *d; const unsigned char *r; int w; int endx;
                  int nchg; const unsigned short *chg_x; const unsigned char *chg_w; const unsigned short *chg_c; } Level;
 
-static inline int is_solid(int t) { return t == T_BLOCK || t == T_BLOCKFILL; }
+static inline int is_full(int t) { return t == T_BLOCK || t == T_BLOCKFILL; }
+static inline int is_solid(int t) { return t == T_BLOCK || t == T_BLOCKFILL || t == T_SLAB; }
+// half slab (T_SLAB): the lower half of the tile, or the upper half when its rotation is 180
+static inline int slab_top_half(const Level *L, int tx, int ty) { return L->r[tx * LVL_H + ty] == 2; }
 static inline int lv_tile(const Level *L, int tx, int ty) {
     if (ty < 0 || ty >= LVL_H) return T_BLOCK;     // floor and ceiling
     if (tx < 0 || tx >= L->w) return 0;
     return L->d[tx * LVL_H + ty];
+}
+// vertical extent [lo,hi) of a solid tile (slabs are half a block high)
+static inline void solid_span(const Level *L, int tx, int ty, int t, int *lo, int *hi) {
+    *lo = ty * BLK; *hi = *lo + BLK;
+    if (t == T_SLAB) { if (slab_top_half(L, tx, ty)) *lo += BLK / 2; else *hi -= BLK / 2; }
 }
 static inline int lv_rot(const Level *L, int tx, int ty) {
     if (ty < 0 || ty >= LVL_H || tx < 0 || tx >= L->w) return 0;
@@ -183,11 +191,13 @@ static inline int phys_step(Player *p, const Level *L, int held) {
         int y0 = p->y - hb, y1 = p->y + hb;
         for (int tx = fl(p->x - hb); tx <= fl(p->x + hb - 1); tx++)
             for (int ty = fl(y0); ty <= fl(y1 - 1); ty++) {
-                if (!is_solid(lv_tile(L, tx, ty))) continue;
+                int st = lv_tile(L, tx, ty); if (!is_solid(st)) continue;
+                int slo, shi; solid_span(L, tx, ty, st, &slo, &shi);
+                if (y1 <= slo || y0 >= shi) continue;                 // slab: the player passes above / below its half
                 // vertical penetration along the gravity direction
-                int depth = p->flip ? (p->y + hb) - ty*BLK : (ty*BLK + BLK) - (p->y - hb);
+                int depth = p->flip ? (p->y + hb) - slo : shi - (p->y - hb);
                 if (depth > 0 && depth <= STEP_ASSIST && !p->wave) {
-                    if (p->flip) p->y = ty*BLK - hb; else p->y = ty*BLK + BLK + hb;
+                    if (p->flip) p->y = slo - hb; else p->y = shi + hb;
                     p->vy = 0; p->ground = 1; y0 = p->y - hb; y1 = p->y + hb;
                 } else return (p->dead = 1);
             }
@@ -199,9 +209,11 @@ static inline int phys_step(Player *p, const Level *L, int held) {
     {
         for (int tx = fl(p->x - hb); tx <= fl(p->x + hb - 1); tx++)
             for (int ty = fl(p->y - hb); ty <= fl(p->y + hb - 1); ty++) {
-                if (!is_solid(lv_tile(L, tx, ty))) continue;
-                if (p->vy < 0) { p->y = ty*BLK + BLK + hb; p->ground = !p->flip; }
-                else           { p->y = ty*BLK - hb;       p->ground =  p->flip; }
+                int st = lv_tile(L, tx, ty); if (!is_solid(st)) continue;
+                int slo, shi; solid_span(L, tx, ty, st, &slo, &shi);
+                if (p->y + hb <= slo || p->y - hb >= shi) continue;
+                if (p->vy < 0) { p->y = shi + hb; p->ground = !p->flip; }
+                else           { p->y = slo - hb; p->ground =  p->flip; }
                 p->vy = 0;
                 goto done;
             }
