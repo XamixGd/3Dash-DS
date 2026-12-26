@@ -45,8 +45,15 @@ static int load_ntf(const char *base, int fmt, int w, int h, int c0, TexSrc *s, 
     if (fmt == TF_COMP) { EXT("fi"); if (!nfs_load(p, f_idx, sizeof f_idx)) return 0; s->idx = f_idx; }
     return 1;
 }
+u8 icon_al[ICON_COUNT][32 * 32];
 static void to_icon(int icon, const TexSrc *s) {
     icon_w[icon] = s->w; icon_h[icon] = s->h; tex_decode(s, icon_px[icon]);
+    for (int i = 0; i < s->w * s->h; i++) {
+        int a = (icon_px[icon][i] & 0x8000) ? 31 : 0;
+        if (s->fmt == TF_A5I3) { a = s->data[i] >> 3; if (a) icon_px[icon][i] = (s->pal[s->data[i] & 7] & 0x7FFF) | 0x8000; }
+        else if (s->fmt == TF_A3I5) { a = (s->data[i] >> 5) * 31 / 7; if (a) icon_px[icon][i] = (s->pal[s->data[i] & 31] & 0x7FFF) | 0x8000; }
+        icon_al[icon][i] = a;
+    }
 }
 
 void tex_init(void) {
@@ -108,6 +115,7 @@ void tex_init(void) {
     static const char *const sname[3] = { "Graphics/Shared/SkyBox", "Graphics/Shared/SkyBox2", "Graphics/Shared/SkyBox3" };
     for (int k = 0; k < 3; k++) if (load_ntf(sname[k], TF_4COL, 256, 192, 0, &s, &pb)) tex_decode(&s, img_sky[k]);
     if (load_ntf("Graphics/Menu/Logo", TF_A3I5, 256, 192, 0, &s, &pb)) {
+        { TexSrc ls = s; ls.data += 16 * 256; ls.h = 96; upload(TEX_LOGO, &ls, pb, 0); tex[TEX_LOGO].w = 256; tex[TEX_LOGO].h = 96; }   // only picture rows 16..111 hold the logo (saves VRAM)       // the logo is drawn as a real 3D texture (hardware alpha)
         tex_decode(&s, img_logo);
         for (int i = 0; i < 256 * 192; i++) img_logo_a[i] = f_dat[i] >> 5;
     }

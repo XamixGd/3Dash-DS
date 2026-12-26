@@ -91,7 +91,12 @@ static void blit_icon_s(u16 *fb, int icon, int x, int y, int sc, int flip) {   /
     int w = icon_w[icon], h = icon_h[icon];
     for (int j = 0; j < h * sc; j++) for (int i = 0; i < w * sc; i++) {
         int sx = flip ? w - 1 - i / sc : i / sc; u16 c = icon_px[icon][(j / sc) * w + sx];
-        int px = x + i, py = y + j; if ((c & 0x8000) && px >= 0 && px < 256 && py >= 0 && py < 192) fb[py * 256 + px] = c;
+        int px = x + i, py = y + j; if (!(c & 0x8000) || px < 0 || px >= 256 || py < 0 || py >= 192) continue;
+        int al = icon_al[icon][(j / sc) * w + sx]; if (!al) continue;
+        if (al >= 31) { fb[py * 256 + px] = c; continue; }
+        u16 d = fb[py * 256 + px];                              // translucent edge: blend with what is already there
+        int r = ((c & 31) * al + (d & 31) * (31 - al)) / 31, g = (((c >> 5) & 31) * al + ((d >> 5) & 31) * (31 - al)) / 31, b = (((c >> 10) & 31) * al + ((d >> 10) & 31) * (31 - al)) / 31;
+        fb[py * 256 + px] = r | (g << 5) | (b << 10) | 0x8000;
     }
 }
 
@@ -161,11 +166,11 @@ static void draw_slab(int x, int y, int upper, int left, int right) {
     settex(TEX_BLOCK);
     int y0 = upper ? 0 : -H, y1 = upper ? H : 0;
     MTX_PUSH = 0; trans(x * 4096 + H, y * 4096 + H, 0);
-    quad(shade(31, 31, 31, 256), 512, 256, -H,y0,H, H,y0,H, H,y1,H, -H,y1,H);
+    quad(shade(31, 31, 31, 256), 512, 512, -H,y0,H, H,y0,H, H,y1,H, -H,y1,H);
     quad(shade(31, 31, 31, 300), 512, 512, -H,y1,H, H,y1,H, H,y1,-H, -H,y1,-H);
     quad(shade(31, 31, 31, 150), 512, 512, -H,y0,-H, H,y0,-H, H,y0,H, -H,y0,H);
-    if (left)  quad(shade(31, 31, 31, 170), 512, 256, -H,y0,-H, -H,y0,H, -H,y1,H, -H,y1,-H);
-    if (right) quad(shade(31, 31, 31, 170), 512, 256, H,y0,H, H,y0,-H, H,y1,-H, H,y1,H);
+    if (left)  quad(shade(31, 31, 31, 170), 512, 512, -H,y0,-H, -H,y0,H, -H,y1,H, -H,y1,-H);
+    if (right) quad(shade(31, 31, 31, 170), 512, 512, H,y0,H, H,y0,-H, H,y1,-H, H,y1,H);
     MTX_POP = 1;
 }
 static void draw_block(int x, int y, int top, int bottom, int left, int right, int fill) {   // blocks keep their own colours (never follow the level recolour)
@@ -391,15 +396,9 @@ static void top_sky(const LevelData *ld) {                    // tintable SkyBox
     tex_tint(fb_top, img_sky[sky_of(ld)], 256 * 192, c & 31, (c >> 5) & 31, (c >> 10) & 31);
     blit(VRAM_MAIN_BG, fb_top); REG_BG3X = 0; REG_BG3CNT = 0x6087; REG_BG0CNT = 0;   // 2D sky is only a fallback behind the 3D sky box
 }
-static void top_title(void) {                                 // menu: the logo on the BG layer, IN FRONT of the 3D sky box + ground
-    for (int i = 0; i < 256 * 192; i++) {
-        int a = img_logo_a[i]; if (a < 2) { fb_top[i] = 0; continue; }
-        u16 l = img_logo[i]; int w = (a * 255) / 7;
-        int r = MENU_R + (((l & 31) - MENU_R) * w >> 8), g = MENU_G + ((((l >> 5) & 31) - MENU_G) * w >> 8), b = MENU_B + ((((l >> 10) & 31) - MENU_B) * w >> 8);
-        fb_top[i] = r | (g << 5) | (b << 10) | 0x8000;
-    }
-    blit(VRAM_MAIN_BG, fb_top); REG_BG3X = 0;
-    REG_BG3CNT = 0x6084; REG_BG0CNT = 1;                      // BG3 (logo) priority 0, 3D layer priority 1
+static void top_title(void) {                                 // menu: the logo is a real 3D quad (render_title3d); the BG layer only stays transparent
+    memset(fb_top, 0, sizeof fb_top); blit(VRAM_MAIN_BG, fb_top); REG_BG3X = 0;
+    REG_BG3CNT = 0x6087; REG_BG0CNT = 1;
 }
 static void bot_clear(void) { memcpy(fb_bot, bot_bg, sizeof fb_bot); }
 static void bot_present(void) { blit(VRAM_SUB_BG, fb_bot); }
@@ -735,6 +734,12 @@ static void render_title3d(int spin) {                          // menu backgrou
     cam_x += 200; cam_y = F12(5); pitch = 7; cam_apply();
     begin_3d_frame(); set_theme_menu();
     draw_floor();
+    {   // logo: 256x192 A3I5 texture exactly filling the screen (distance 2, fov 40 deg), drawn last so its translucent edges blend with the scene
+        MTX_PUSH = 0; MTX_IDENTITY = 0; trans(0, 0, -F12(2));
+        settex(TEX_LOGO); GFX_POLY_FORMAT = POLY_SOLID;
+        quad(0x7FFF, 256 * 16, 96 * 16, -3976,-497,0, 3976,-497,0, 3976,2485,0, -3976,2485,0);
+        MTX_POP = 1;
+    }
 }
 
 // ---------------------------------------------------------------- main
